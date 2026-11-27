@@ -195,10 +195,53 @@ async function fetchRoutingState(){
     return{error};
   }
 }
+
+function verifiedPendingDocument(release){
+  const nonce=crypto.randomUUID();
+  const exact=Object.fromEntries(['releaseId','manifestSha256','closureSha256','receiptSha256'].map(key=>[key,release[key]]));
+  const expected=JSON.stringify(exact).replace(/</g,'\\u003c');
+  const script="const expected="+expected+";("+function(){
+    const button=document.getElementById('arcApplyVerified'),status=document.getElementById('arcRecoveryStatus');
+    function roundtrip(worker,type,nonce,payload){
+      return new Promise((resolve,reject)=>{
+        const channel=new MessageChannel(),timer=setTimeout(()=>{channel.port1.close();reject(new Error('No update response.'));},45000);
+        channel.port1.onmessage=event=>{
+          clearTimeout(timer);channel.port1.close();
+          const message=event.data;
+          if(message?.protocol==='ARC_RUNTIME_RELEASE_TRANSPORT'&&message.protocolVersion===1&&message.type==='ARC_RELEASE_RESPONSE'&&message.nonce===nonce&&message.payload?.ok)resolve(message.payload.result);
+          else reject(new Error('The release could not be verified.'));
+        };
+        worker.postMessage({protocol:'ARC_RUNTIME_RELEASE_TRANSPORT',protocolVersion:1,type,nonce,payload},[channel.port2]);
+      });
+    }
+    button.addEventListener('click',async()=>{
+      button.disabled=true;status.textContent='Verifying the pending update…';
+      try{
+        const worker=navigator.serviceWorker.controller,reg=await navigator.serviceWorker.getRegistration();
+        if(!worker||worker!==reg?.active||worker.state!=='activated'||reg.waiting||reg.installing)throw new Error('The update state changed.');
+        const nonce=crypto.randomUUID(),pending=await roundtrip(worker,'ARC_RELEASE_QUERY',nonce,{});
+        if(pending?.state!=='VERIFIED_RELEASE_PENDING_APPLY'||pending.role!=='active'||pending.applyNonce!==nonce||typeof pending.applyToken!=='string'||!Object.keys(expected).every(k=>expected[k]===pending[k])||worker!==reg.active||reg.waiting||reg.installing)throw new Error('The update identity changed.');
+        status.textContent='Applying the verified update…';
+        const ack=await roundtrip(worker,'ARC_RELEASE_APPLY',nonce,Object.assign({applyToken:pending.applyToken},expected));
+        if(ack?.state!=='ACTIVATION_REQUESTED'||ack.releaseId!==expected.releaseId||ack.role!=='active')throw new Error('The update was not confirmed.');
+        location.replace(reg.scope);
+      }catch(_){status.textContent='ARC could not confirm the update. Close and reopen ARC to check its status. Do not clear storage.';}
+    },{once:true});
+  }.toString()+")();";
+  const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ARC update ready</title><main><h1>ARC update ready</h1><p>A verified update is ready to apply. Your classroom data has not been changed.</p><button type="button" id="arcApplyVerified">Apply verified update</button><p id="arcRecoveryStatus" role="status">If you were signing in to Microsoft, start sign-in again from ARC after the update.</p></main><script nonce="'+nonce+'">'+script+'</script></html>';
+  return new Response(html,{status:200,headers:{'Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
+}
+
 async function navigationResponse(event,url,target){
   try{
     const routing=await fetchRoutingState();
-    if(routing.error&&!routing.release)return verifiedReleaseUnavailable(routing.error);
+    if(routing.error&&!routing.release){
+      if(routing.error.code==='EXPECTED_RELEASE_CACHE_INVALID'&&target==='./index.html'&&[new URL('./',self.registration.scope).pathname,new URL('./index.html',self.registration.scope).pathname].includes(url.pathname)){
+        const pending=await releaseTransport.currentPendingVerified();
+        if(pending)return verifiedPendingDocument(pending);
+      }
+      return verifiedReleaseUnavailable(routing.error);
+    }
     if(routing.release){const verified=await caches.open(routing.release.cacheName),cached=await verified.match(new URL(target,self.registration.scope).href,{ignoreSearch:false});return cached||verifiedReleaseUnavailable(Object.assign(new Error('Verified release navigation is absent.'),{code:'VERIFIED_NAVIGATION_MISSING'}));}
     const legacy=await caches.open(CACHE),cached=await legacy.match(new URL(target,self.registration.scope).href,{ignoreSearch:false});
     return cached||verifiedReleaseUnavailable(Object.assign(new Error('Legacy ARC navigation is absent from the active worker cache.'),{code:'LEGACY_NAVIGATION_MISSING'}));

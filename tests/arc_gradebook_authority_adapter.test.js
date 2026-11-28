@@ -74,11 +74,13 @@ await test('approved or explicitly closed quarter refuses owner correction and p
  const calc=await f.adapter.runIsolated('calculate',{...base,gradebookPolicyVersionId:policy.gradebookPolicyVersionId});const snapshot=await f.adapter.runIsolated('quarter-snapshot',{...base,gradebookPolicyVersionId:policy.gradebookPolicyVersionId,authoritativeGradebookEntryRevisionIds:calc.authoritativeGradebookEntryRevisionIds,explicitInstructorApproval:true,schoolSynchronizationState:'Synchronized',expectedChainRevision:0});
  const correction={gradebookEntryId:original.entry.gradebookEntryId,assessmentResultId:'fix',expectedEntryRevision:1,reason:'Instructor Correction'};
  await assert.rejects(f.repo.acceptAssessmentResult(correction),{code:'GRADE_PERIOD_APPROVED'});
+ for(const treatment of ['Scored','Exempt'])await assert.rejects(f.repo.updateEntryTreatment(original.entry.gradebookEntryId,1,treatment),{code:'GRADE_PERIOD_APPROVED'});
  await assert.rejects(f.adapter.runIsolated('accept-correction',{...base,...correction}),{code:'GRADE_PERIOD_APPROVED'});
  await assert.rejects(f.adapter.runIsolated('post-result',{...base,assessmentResultId:'another'}),{code:'GRADE_PERIOD_APPROVED'});
  assert.deepEqual(await f.storage.query(S.quarterSnapshots),[snapshot]);
  f.put(S.gradingPeriods,'q1',{...await f.storage.read(S.gradingPeriods,'q1'),lifecycle:'closed'});
  await assert.rejects(f.repo.acceptAssessmentResult(correction),{code:'GRADE_PERIOD_CLOSED'});
+ for(const treatment of ['Scored','Exempt'])await assert.rejects(f.repo.updateEntryTreatment(original.entry.gradebookEntryId,1,treatment),{code:'GRADE_PERIOD_CLOSED'});
  assert.deepEqual(await f.storage.query(S.gradebookEntries),[original.entry]);assert.deepEqual(await f.storage.query(S.gradebookRevisions),[original.revision]);
 });
 if(!process.exitCode)console.log(`\n${pass}/${total} ARC Stage 14 P9 Gradebook authority adapter tests passed.`);

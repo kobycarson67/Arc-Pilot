@@ -2152,20 +2152,22 @@ function routeScenarioActivity(action,type,course,input,origin){if(!requireOwned
 
 
 function fictionalAssignmentSupported(){let m=simulationActive();return !!(m&&!simulationStartupError&&(ArcSimulationFoundation.scenario(m.scenarioId)||{}).type==='test');}
-function showFictionalAssignment(mode,type,course,versionId,origin){
+function showFictionalAssignment(mode,type,course,versionId,origin,focusedRow=null,onClose=null,stillFocused=null){
   try{
     if(!requireOwnedActivityOrigin(origin)||!fictionalAssignmentSupported())throw new Error('Open the Test Scenario library again.');
-    let item=activityOwnerLibrary(type,course,false).find(x=>x.id===versionId);
+    let item=focusedRow ? {definitionId:focusedRow.definitionId,title:focusedRow.title} : activityOwnerLibrary(type,course,false).find(x=>x.id===versionId);
     if(!item||document.getElementById('ownedActivityOverlay'))throw new Error('Close editors and reopen the fictional Activity.');
     const o=document.createElement('div');o.id='ownedActivityOverlay';o.className='modal show';o.dataset.activityOrigin=origin;
     const box=document.createElement('div');box.className='modalbox';o.append(box);
     const make=(tag,txt,into=box)=>{let n=document.createElement(tag);n.textContent=txt;into.append(n);return n;};
-    const close=make('button','Close');close.className='btn close';close.onclick=()=>o.remove();
+    const dismiss=()=>{o.remove();if(onClose)onClose();};
+    const close=make('button','Close');close.className='btn close';close.onclick=dismiss;
     make('h2',item.title);make('p','Fictional only. No Live Classroom, Gradebook, or Evidence posting.');
     const result=make('div','');result.id='fictionalActivityResult';result.setAttribute('role','status');
     const run=(action,input,after)=>{
       try{
         if(document.getElementById('ownedActivityOverlay')!==o||o.dataset.activityOrigin!==origin||!requireOwnedActivityOrigin(origin)||!fictionalAssignmentSupported())throw new Error('The fictional Activity context changed.');
+        if(stillFocused&&!stillFocused())throw new Error('The class, date, or enrollment changed. Reopen the current roster.');
         let m=simulationActive(),out=ArcSimulationFoundation.changeAssignment(m.scenarioId,state,action,Object.assign({definitionId:item.definitionId},input));
         if(out.added)state=simulationManager.saveActive(out.state,m);
         after(out);
@@ -2178,7 +2180,7 @@ function showFictionalAssignment(mode,type,course,versionId,origin){
       const rows=make('div','');const refresh=()=>{rows.replaceChildren();for(let s of sectionStudents(sec.value)){let label=make('label',s.name,rows);label.className='entryrow';let input=make('input','',label);input.type='checkbox';input.value=s.id;}if(!rows.children.length)make('p','No fictional Students enrolled.',rows);};sec.onchange=refresh;refresh();
       let button=make('button','Assign selected fictional Students');button.className='btn primary';button.onclick=()=>run('assign',{versionId,sectionId:sec.value,date:date.value,studentIds:[...rows.querySelectorAll('input:checked')].map(x=>x.value)},out=>{result.textContent=out.added+' added; '+out.existing+' already assigned.';});
     }else{
-      const list=make('div','');let refresh=()=>{list.replaceChildren();const rows=ArcSimulationFoundation.activityAssignments(simulationActive().scenarioId,state,item.definitionId);if(!rows.length)make('p','No fictional assignments yet.',list);
+      const list=make('div','');let refresh=()=>{list.replaceChildren();const rows=ArcSimulationFoundation.activityAssignments(simulationActive().scenarioId,state,item.definitionId).filter(row=>!focusedRow||row.key===focusedRow.key);if(!rows.length)make('p','No fictional assignments yet.',list);
         for(let row of rows){let card=make('div','',list);card.className='card';let prior=row.results.at(-1);make('b',row.name+' | '+row.title+' (v'+row.version+')',card);make('p',row.date+' | '+(prior&&prior.status||'Assigned')+(prior&&prior.points!=null?' '+prior.points+'/100':''),card);
           if(row.results.length>1)make('p','Recorded levels: '+row.results.map(x=>x.level).join(', '),card);
           if(row.type==='Practice'&&prior)continue;
@@ -2187,7 +2189,7 @@ function showFictionalAssignment(mode,type,course,versionId,origin){
         }
       };refresh();
     }
-    o.onclick=e=>{if(e.target===o)o.remove();};document.body.append(o);
+    o.onclick=e=>{if(e.target===o)dismiss();};document.body.append(o);
   }catch(error){alert(error.message);}
 }
 function activityOwnerLibrary(type,course,includeArchived=true){let marker=simulationActive();if(marker&&!simulationStartupError)return ArcSimulationFoundation.instructorActivities(marker.scenarioId,state,type,course,includeArchived);return batchAAuthorityActive()?batchAAuthorityRuntime.projectionCache.get().activityLibrary(type,course,includeArchived):[];}
@@ -3088,7 +3090,32 @@ function primaryStudentProject(student) { return ArcProjectBank.primary((student
 function fastRosterProjectHtml(student) { let project = primaryStudentProject(student); if (!project)
     return `<button class="btn roster-project-button" onclick="openStudentProjectAssigner('${student.id}')"><span class="roster-project-title">Assign Project</span><span class="roster-stage">No current project</span></button>`;
     return `<button class="btn roster-project-button" onclick="openKnownStudentProject('${student.id}','${project.id}')"><span class="roster-project-title">${escapePhotoText(project.name || project.projectTitleSnapshot || "Project")}</span><span class="roster-stage">${escapePhotoText(project.currentStageName || "Assigned")}</span></button>`; }
-function fastRosterNeedHtml(student) { let project = primaryStudentProject(student), need = project ? (project.currentNeed || "Ready to Work") : "Needs Next Project", attention = need !== "Ready to Work"; return `<button class="btn roster-need-button ${attention ? "need-attention" : ""}" onclick="${project ? `openKnownStudentProject('${student.id}','${project.id}')` : `openStudentProjectAssigner('${student.id}')`}"><b>${escapePhotoText(need)}</b><span class="roster-stage">${attention ? "Tap to update" : "Operational status"}</span></button>`; }
+function fictionalWorkCueButton(activity,section,day,view,label,roster=false){
+    const data={key:activity.key,studentId:activity.studentId,sectionId:section.id,day,view,origin:ownedActivityOrigin()};
+    return '<button class="btn'+(roster?' roster-need-button':'')+'" data-fictional-work="'+escapePhotoText(JSON.stringify(data))+'" onclick="openFictionalWorkCue(this)">'+label+'</button>';
+}
+function openFictionalWorkCue(button){
+    try{
+        const cue=JSON.parse(button.dataset.fictionalWork),sec=activeSection(),day=dateKey();
+        if(!document.getElementById('app').contains(button)||!requireOwnedActivityOrigin(cue.origin)||!fictionalAssignmentSupported()||!sec||sec.id!==cue.sectionId||day!==cue.day)throw new Error('The class or scenario changed. Reopen the current roster.');
+        const student=sectionStudents(sec.id).find(row=>row.id===cue.studentId);
+        const work=ArcClassForecast.assignedActivityFor(state,student,sec,day);
+        if(!work||work.key!==cue.key||primaryStudentProject(student))throw new Error('This assigned activity is no longer the current cue.');
+        showFictionalAssignment('results',work.type,sec.course,null,cue.origin,work,()=>{
+            if(fictionalAssignmentSupported()&&ownedActivityOrigin()===cue.origin&&activeSection()&&activeSection().id===sec.id&&dateKey()===day&&document.getElementById('app').contains(button))
+                (cue.view==='forecast'?renderClassForecast:renderRoster)();
+        },()=>{
+            const now=activeSection();
+            if(!now||now.id!==cue.sectionId||dateKey()!==cue.day||!document.getElementById('app').contains(button))return false;
+            const member=sectionStudents(now.id).find(row=>row.id===cue.studentId);
+            return ArcClassForecast.eligibleAssignedActivityRows(state,member,now,cue.day).some(row=>row.key===cue.key);
+        });
+    }catch(error){alert(error.message);}
+}
+function fastRosterNeedHtml(student,section=activeSection()) {
+    const day=dateKey(),work=fictionalAssignmentSupported()&&!primaryStudentProject(student)?ArcClassForecast.assignedActivityFor(state,student,section,day):null;
+    if(work)return fictionalWorkCueButton(work,section,day,'roster','<b>'+escapePhotoText(work.type+' Assigned')+'</b><span class="roster-stage">'+escapePhotoText(work.title)+'</span>',true);
+    let project = primaryStudentProject(student), need = project ? (project.currentNeed || "Ready to Work") : "Needs Next Project", attention = need !== "Ready to Work"; return `<button class="btn roster-need-button ${attention ? "need-attention" : ""}" onclick="${project ? `openKnownStudentProject('${student.id}','${project.id}')` : `openStudentProjectAssigner('${student.id}')`}"><b>${escapePhotoText(need)}</b><span class="roster-stage">${attention ? "Tap to update" : "Operational status"}</span></button>`; }
 function openStudentProjectAssigner(studentId) { openStudent(studentId); tab = "projects"; renderModal(); showProjectAssigner(); }
 function openKnownStudentProject(studentId, assignmentId, checkpointId = "", stageId = "") {
     let student = allStudents().find(s => s.id === studentId), project = student && (student.projects || []).find(p => p.id === assignmentId || p.assignmentId === assignmentId);
@@ -3298,28 +3325,28 @@ function lessonPlanbookHtml(l) {
 function classForecastProjectLabel(project) { return project ? (project.name || project.projectTitleSnapshot || "Project") : "No active project"; }
 function classForecastOpenStudent(studentId, assignmentId, checkpointId = "", stageId = "") { if (!assignmentId) { openStudentProjectAssigner(studentId); return; } openKnownStudentProject(studentId, assignmentId, checkpointId, stageId); }
 function classForecastEntryHtml(item, includeAction) {
-    let project = classForecastProjectLabel(item.project), checkpoint = item.project ? (item.project.currentStageName || "Assigned") : "Needs next project", booth = item.booth ? item.booth.name : "No booth assigned";
+    let project = item.activity ? item.activity.title : classForecastProjectLabel(item.project), checkpoint = item.activity ? item.activity.type : item.project ? (item.project.currentStageName || "Assigned") : "Needs next project", booth = item.booth ? item.booth.name : "No booth assigned";
     let assignmentId = item.project && item.project.id, ready = item.project && ArcProjectCheckpoints.hasCheckpointData(item.project) ? ArcProjectCheckpoints.viewForProject(item.project).checkpoints.find(row => row.status === "ready_for_review") : null;
     return `<div class="entryrow"><div><b>${escapePhotoText(item.studentName)}</b>${item.temporaryVisitor?' <span class="pill warn">Temporary visitor</span>':''}<br><span class="small">${escapePhotoText(project)} • ${escapePhotoText(checkpoint)} • ${escapePhotoText(booth)}</span></div><div><b>${escapePhotoText(item.need)}</b>${includeAction ? `<br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId || ""}','${ready ? ready.id : ""}')">${assignmentId ? "Open Exact Project" : "Assign Next Project"}</button>` : ""}</div></div>`;
 }
 function renderClassForecast(options = {}) {
     ensureBoothModel(); closeExpiredBoothAssignments(); ensureProjectBank();
     let sec = activeSection(); if (!sec) return alert("Open a class section first.");
-    let day = dateKey(), physical = fastRosterPhysicalPresence(sec), list = physical.students, forecast = ArcClassForecast.build({ state, section: sec, students: list, day, definitions: state.projectBank });
+    let day = dateKey(), physical = fastRosterPhysicalPresence(sec), list = physical.students, forecast = ArcClassForecast.build({ state, section: sec, students: list, day, definitions: state.projectBank, fictional: fictionalAssignmentSupported() });
     navMark("forecast", navViewLabel("forecast"), options);
     let pulse = forecast.pulse;
     let needs = forecast.needs.length ? forecast.needs.map(item => classForecastEntryHtml(item, true)).join("") : `<p class="small">No current instructor-action needs are recorded.</p>`;
-    let upNext = forecast.upNext.length ? forecast.upNext.map(item => { let assignmentId = item.project && item.project.id, checkpointId = item.next.checkpointId || "", stageId = item.next.stageId || ""; return `<div class="entryrow"><div><span class="pill">Up Next — ${escapePhotoText(item.next.label)}</span> <b>${escapePhotoText(item.studentName)}</b><br><span class="small">${escapePhotoText(classForecastProjectLabel(item.project))}</span></div><div><b>${escapePhotoText(item.next.detail)}</b><br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId || ""}','${checkpointId}','${stageId}')">${assignmentId ? "Open Project" : "Assign Next Project"}</button></div></div>`; }).join("") : `<p class="small">No preparation-significant next steps are defined in current project workflows.</p>`;
+    let upNext = forecast.upNext.length ? forecast.upNext.map(item => { if(item.activity)return '<div class="entryrow"><div><span class="pill">Up Next — '+escapePhotoText(item.next.label)+'</span> <b>'+escapePhotoText(item.studentName)+'</b></div><div><b>'+escapePhotoText(item.next.detail)+'</b><br>'+fictionalWorkCueButton(item.activity,sec,day,'forecast','Open Activity')+'</div></div>'; let assignmentId = item.project && item.project.id, checkpointId = item.next.checkpointId || "", stageId = item.next.stageId || ""; return `<div class="entryrow"><div><span class="pill">Up Next — ${escapePhotoText(item.next.label)}</span> <b>${escapePhotoText(item.studentName)}</b><br><span class="small">${escapePhotoText(classForecastProjectLabel(item.project))}</span></div><div><b>${escapePhotoText(item.next.detail)}</b><br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId || ""}','${checkpointId}','${stageId}')">${assignmentId ? "Open Project" : "Assign Next Project"}</button></div></div>`; }).join("") : `<p class="small">No preparation-significant next steps are defined in current work.</p>`;
     let boothGroups = {};
     forecast.positions.filter(item => item.booth).forEach(item => { if (!boothGroups[item.booth.id]) boothGroups[item.booth.id] = { booth: item.booth, students: [] }; boothGroups[item.booth.id].students.push(item); });
     let occupied = Object.keys(boothGroups).map(id => { let group = boothGroups[id]; return `<div class="card"><h3>${escapePhotoText(group.booth.name)}</h3>${group.students.map(item => classForecastEntryHtml(item, false)).join("")}</div>`; }).join("");
-    let unassigned = forecast.positions.filter(item => !item.booth && (item.project || item.actionable));
+    let unassigned = forecast.positions.filter(item => !item.booth && (item.project || item.activity || item.actionable));
     let unassignedHtml = unassigned.length ? `<details class="card" open><summary><b>Unassigned Active / Actionable (${unassigned.length})</b></summary>${unassigned.map(item => classForecastEntryHtml(item, false)).join("")}</details>` : "";
     document.getElementById("app").innerHTML = `<button class="btn" onclick="renderRoster()">← Fast Roster</button><div class="row"><div><h2>${sec.period}${ordinal(sec.period)} Period — Class Forecast</h2><div class="small">${escapePhotoText(sec.name)} • factual preparation view from current ARC records</div></div><button class="btn" onclick="renderPacingPlanner('${sec.course}','${sec.id}')">Instruction Pacing</button></div>
     <div class="card"><p class="small"><b>Class Forecast:</b> What should I be prepared for? This view shows recorded facts and defined workflow steps. Temporary visitors appear as physical shop presence without becoming host-class Enrollment or Attendance. <b>Up Next is not a prediction that work will happen today.</b></p></div>
     <section><h3>1. Class Pulse</h3><div class="grid"><div class="card"><div class="small">Present</div><div class="big">${pulse.present}</div><div class="small">of ${pulse.totalStudents}; passes do not change attendance</div></div><div class="card"><div class="small">Working / Active Project</div><div class="big">${pulse.working}</div></div><div class="card"><div class="small">Need You Now</div><div class="big">${pulse.needYouNow}</div></div><div class="card"><div class="small">Active Booths</div><div class="big">${pulse.activeBooths}</div></div></div></section>
     <section><h3>2. Needs You Now</h3><div class="card"><p class="small">Current instructor actions derived from the same project and need records used by Fast Roster. Ready to Work is intentionally excluded.</p>${needs}</div></section>
-    <section><h3>3. Up Next</h3><div class="card"><p class="small">The next defined preparation-significant workflow requirement after each student's current project position—not a claim about when the student will reach it.</p>${upNext}</div></section>
+    <section><h3>3. Up Next</h3><div class="card"><p class="small">The next defined preparation-significant workflow requirement from each student's current project or other assigned work, not a claim about when the student will reach it.</p>${upNext}</div></section>
     <section><h3>4. Shop Position</h3><p class="small">Current booth groups with primary project, current checkpoint/stage, and current need. Fast Roster remains the detailed student-by-student shop-floor view.</p>${occupied || `<div class="card"><p class="small">No active booth assignments are recorded for this class.</p></div>`}${unassignedHtml}</section>`;
 }
 function teachingTipsHtml(lesson) {

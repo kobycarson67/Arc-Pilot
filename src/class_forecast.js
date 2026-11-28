@@ -24,8 +24,21 @@
     var resource=arr(state.booths).find(function(item){return item&&item.id===assignment.boothId&&!item.removedAt;});
     return resource?{id:resource.id,name:resource.name||'Booth',assignment:assignment}:null;
   }
-  function needFor(student){
+  function eligibleAssignedActivityRows(state,student,section,day){
+    if(!student||student.archived||student._physicalPresence==='temporary_shop_visitor'||!section||!section.id||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(day))return [];
+    if(!arr(student.enrollments).some(function(e){return e&&e.sectionId===section.id&&e.course===section.course&&e.year===state.academicYear&&e.semester===state.semester&&e.active===true&&(!e.startDate||e.startDate<=day)&&(!e.endDate||e.endDate>day);}))return [];
+    return arr(state.fictionalActivityAssignments).filter(function(row){
+      return row&&row.studentId===student.id&&row.sectionId===section.id&&/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(row.date)&&row.date<=day
+        &&(row.type==='Practice'||row.type==='Skill Challenge')&&row.key&&row.title&&Array.isArray(row.results);
+    });
+  }
+  function assignedActivityFor(state,student,section,day){
+    return eligibleAssignedActivityRows(state,student,section,day).filter(function(row){return !row.results.length;})
+      .sort(function(a,b){return a.date.localeCompare(b.date)||String(a.key).localeCompare(String(b.key));})[0]||null;
+  }
+  function needFor(student,activity){
     var project=activeProject(student),need=project?(project.currentNeed||'Ready to Work'):'Needs Next Project';
+    if(!project&&activity)return {project:null,activity:activity,need:activity.type+' Assigned',actionable:false};
     return {project:project,need:need,actionable:need!=='Ready to Work'};
   }
   function nextUniversalCheckpoint(project){
@@ -42,8 +55,9 @@
     if(next.requiresInstructorCheck||check)return {kind:'instructor_check',label:'Instructor Check',detail:(check&&check.name)||next.name,stageId:next.id};
     return null;
   }
-  function upNextFor(student,definitions){
+  function upNextFor(student,definitions,activity){
     var project=activeProject(student);
+    if(!project&&activity)return {studentId:student.id,studentName:student.name,project:null,activity:activity,next:{kind:'assigned_activity',label:activity.type+' Assigned',detail:activity.title}};
     if(!project)return {studentId:student.id,studentName:student.name,project:null,next:{kind:'next_project',label:'Next Project Requirement',detail:'No active project is assigned.'}};
     var next=nextUniversalCheckpoint(project),definition=arr(definitions).find(function(item){return item.id===project.templateId;});
     if(!next)next=nextDefinedStage(project,definition);
@@ -53,17 +67,17 @@
     input=input||{};
     var state=input.state||{},section=input.section||{},day=text(input.day),students=arr(input.students),definitions=arr(input.definitions),positions=[];
     students.forEach(function(student){
-      var visitor=student._physicalPresence==='temporary_shop_visitor',attendance=visitor?'supplemental':attendanceStatus(state,student.id,section.id,day),context=needFor(student),place=student._authoritativeBooth?{id:student._authoritativeBooth.boothId,name:student._authoritativeBooth.displayName||student._authoritativeBooth.code||'Booth',assignment:student._authoritativeBoothAssignment}:booth(state,student.id,section.id,day);
-      positions.push({studentId:student.id,studentName:student.name,attendance:attendance,present:visitor||isPresent(attendance),temporaryVisitor:visitor,project:context.project,need:context.need,actionable:context.actionable,booth:place});
+      var visitor=student._physicalPresence==='temporary_shop_visitor',attendance=visitor?'supplemental':attendanceStatus(state,student.id,section.id,day),context=needFor(student,input.fictional===true?assignedActivityFor(state,student,section,day):null),place=student._authoritativeBooth?{id:student._authoritativeBooth.boothId,name:student._authoritativeBooth.displayName||student._authoritativeBooth.code||'Booth',assignment:student._authoritativeBoothAssignment}:booth(state,student.id,section.id,day);
+      positions.push({studentId:student.id,studentName:student.name,attendance:attendance,present:visitor||isPresent(attendance),temporaryVisitor:visitor,project:context.project,activity:context.activity||null,need:context.need,actionable:context.actionable,booth:place});
     });
     var needs=positions.filter(function(item){return item.actionable;});
     var occupied={};positions.forEach(function(item){if(item.booth)occupied[item.booth.id]=true;});
     return {
       pulse:{present:positions.filter(function(item){return item.present;}).length,working:positions.filter(function(item){return !!item.project;}).length,needYouNow:needs.length,activeBooths:Object.keys(occupied).length,totalStudents:students.length},
       needs:needs,
-      upNext:students.map(function(student){return upNextFor(student,definitions);}).filter(Boolean),
+      upNext:students.map(function(student,i){return upNextFor(student,definitions,positions[i].activity);}).filter(Boolean),
       positions:positions
     };
   }
-  return {ACTIONABLE_NEEDS:ACTIONABLE_NEEDS,attendanceStatus:attendanceStatus,isPresent:isPresent,needFor:needFor,nextUniversalCheckpoint:nextUniversalCheckpoint,nextDefinedStage:nextDefinedStage,upNextFor:upNextFor,build:build};
+  return {ACTIONABLE_NEEDS:ACTIONABLE_NEEDS,attendanceStatus:attendanceStatus,isPresent:isPresent,assignedActivityFor:assignedActivityFor,eligibleAssignedActivityRows:eligibleAssignedActivityRows,needFor:needFor,nextUniversalCheckpoint:nextUniversalCheckpoint,nextDefinedStage:nextDefinedStage,upNextFor:upNextFor,build:build};
 }));

@@ -1,4 +1,4 @@
-importScripts('./app-build.js?arc-worker-rev=verified-pending-startup-recovery-4-codex-review','./src/arc_runtime_provenance.js?arc-worker-rev=verified-pending-startup-recovery-4-codex-review','./src/arc_service_worker_closure.js?arc-worker-rev=verified-pending-startup-recovery-4-codex-review','./src/arc_runtime_release_transport.js?arc-worker-rev=verified-pending-startup-recovery-4-codex-review','./src/arc_update_release_distribution.js?arc-worker-rev=verified-pending-startup-recovery-4-codex-review');
+importScripts('./app-build.js?arc-worker-rev=verified-pending-startup-recovery-5-codex-review','./src/arc_runtime_provenance.js?arc-worker-rev=verified-pending-startup-recovery-5-codex-review','./src/arc_service_worker_closure.js?arc-worker-rev=verified-pending-startup-recovery-5-codex-review','./src/arc_runtime_release_transport.js?arc-worker-rev=verified-pending-startup-recovery-5-codex-review','./src/arc_update_release_distribution.js?arc-worker-rev=verified-pending-startup-recovery-5-codex-review');
 const VERSION=self.ARC_BUILD.shell;
 const CACHE='arc-pilot-'+VERSION;
 const CORE=['./','./index.html','./app.webmanifest','./app-build.js','./icons/favicon-32.png','./icons/apple-touch-icon-180.png','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-maskable-192.png','./icons/icon-maskable-512.png','./assets/brand/runtime/arc-welding-dashboard-hero-1440.webp','./assets/brand/runtime/arc-titanium-industrial-background-1440.webp','./assets/brand/runtime/arc-welding-primary-logo-960.png','./assets/brand/runtime/arc-welding-lettermark-720.png','./src/arc_visual_foundation.css','./src/arc_titanium_visual_system.css','./src/arc_titanium_visual_refinement_1.css','./src/arc_icons.js','./src/arc_titanium_shell.js','./src/app_update_controller.js','./src/arc_v8_storage.js','./src/arc_v8_academic.js','./src/arc_v8_activity.js','./src/arc_v8_project.js','./src/arc_v8_evidence.js','./src/arc_v8_workplace_safety.js','./src/arc_v8_gradebook.js','./src/arc_gradebook_authority_adapter.js','./src/arc_student_history_projection.js','./src/arc_v8_attendance.js','./src/arc_attendance_authority_adapter.js','./src/arc_project_technical_authority_adapter.js','./src/arc_competency_evidence_authority_adapter.js','./src/arc_v8_artifacts.js','./src/arc_v8_booth_operations.js','./src/arc_v8_backup_recovery.js','./src/arc_v8_engineering_verification.js','./engineering/arc_v8_verification.html','./engineering/arc_v8_verification_page.js','./src/project_checkpoints.js','./src/project_checkpoint_controller.js','./src/project_checkpoint_presenter.js','./src/project_tab_adapter.js','./src/project_checkpoint_persistence.js','./src/project_checkpoint_host_bridge.js','./src/project_checkpoint_card.js','./src/project_bank.js','./src/booth_assignment_lifecycle.js','./src/class_forecast.js','./src/simulation_foundation.js','./src/simulation_fixtures.js','./src/teaching_tips.js','./src/inventory.js','./src/material_inventory.js','./src/material_inventory_presenter.js','./src/material_inventory_modal_lifecycle.js','./src/deployment_readiness.js'];
@@ -194,7 +194,7 @@ async function fetchRoutingState(){
     if(release)return{release};
     if(await releaseTransport.expectedReleaseStatePresent())return{error:Object.assign(new Error('The expected verified release cache is incomplete.'),{code:'EXPECTED_RELEASE_CACHE_INVALID'})};
     const upgrading=await wasInstalledOverAnExistingWorker();
-    if(upgrading){const predecessor=upgrading===self.ARC_BUILD.releasePredecessorId&&await releaseTransport.currentPredecessorVerified();if(predecessor)return{release:predecessor};return{error:Object.assign(new Error('ARC cannot verify the exact previous release while the update is awaiting approval.'),{code:'VERIFIED_PREDECESSOR_REQUIRED'})};}
+    if(upgrading){const predecessor=upgrading===self.ARC_BUILD.releasePredecessorId&&await releaseTransport.currentPredecessorVerified();if(predecessor)return{release:predecessor,predecessor:true};return{error:Object.assign(new Error('ARC cannot verify the exact previous release while the update is awaiting approval.'),{code:'VERIFIED_PREDECESSOR_REQUIRED'})};}
     return{release:null};
   }catch(error){
     try{
@@ -241,6 +241,11 @@ function verifiedPendingDocument(release){
   return new Response(html,{status:200,headers:{'Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
 }
 
+function routeVerifiedResponse(routing,cached){
+  if(!cached||!routing.predecessor)return cached;
+  const headers=new Headers(cached.headers);headers.set('Cache-Control','no-store');
+  return new Response(cached.body,{status:cached.status,statusText:cached.statusText,headers});
+}
 async function navigationResponse(event,url,target){
   try{
     const routing=await fetchRoutingState();
@@ -251,7 +256,7 @@ async function navigationResponse(event,url,target){
       }
       return verifiedReleaseUnavailable(routing.error);
     }
-    if(routing.release){const verified=await caches.open(routing.release.cacheName),cached=await verified.match(new URL(target,self.registration.scope).href,{ignoreSearch:false});return cached||verifiedReleaseUnavailable(Object.assign(new Error('Verified release navigation is absent.'),{code:'VERIFIED_NAVIGATION_MISSING'}));}
+    if(routing.release){const verified=await caches.open(routing.release.cacheName),cached=await verified.match(new URL(target,self.registration.scope).href,{ignoreSearch:false});return routeVerifiedResponse(routing,cached)||verifiedReleaseUnavailable(Object.assign(new Error('Verified release navigation is absent.'),{code:'VERIFIED_NAVIGATION_MISSING'}));}
     const legacy=await caches.open(CACHE),cached=await legacy.match(new URL(target,self.registration.scope).href,{ignoreSearch:false});
     return cached||verifiedReleaseUnavailable(Object.assign(new Error('Legacy ARC navigation is absent from the active worker cache.'),{code:'LEGACY_NAVIGATION_MISSING'}));
   }catch(error){return verifiedReleaseUnavailable(error);}
@@ -260,7 +265,7 @@ async function assetResponse(event,url){
   try{
     const routing=await fetchRoutingState();
     if(routing.error&&!routing.release)return verifiedReleaseUnavailable(routing.error);
-    if(routing.release){const path=scopedRequestPath(url);if(path&&REVIEWED_NON_AUTHORITY_STATIC.has(path))return reviewedStaticResponse(event,url,path);if(!path)return verifiedReleaseUnavailable(Object.assign(new Error('ARC release request path is unavailable.'),{code:'VERIFIED_PATH_UNAVAILABLE'}));const verified=await caches.open(routing.release.cacheName),cached=await verified.match(new URL(path,self.registration.scope).href,{ignoreSearch:false});return cached||verifiedReleaseUnavailable(Object.assign(new Error('Verified release asset is absent.'),{code:'VERIFIED_ASSET_MISSING'}));}
+    if(routing.release){const path=scopedRequestPath(url);if(path&&REVIEWED_NON_AUTHORITY_STATIC.has(path))return reviewedStaticResponse(event,url,path);if(!path)return verifiedReleaseUnavailable(Object.assign(new Error('ARC release request path is unavailable.'),{code:'VERIFIED_PATH_UNAVAILABLE'}));const verified=await caches.open(routing.release.cacheName),cached=await verified.match(new URL(path,self.registration.scope).href,{ignoreSearch:false});return routeVerifiedResponse(routing,cached)||verifiedReleaseUnavailable(Object.assign(new Error('Verified release asset is absent.'),{code:'VERIFIED_ASSET_MISSING'}));}
     const path=scopedRequestPath(url);
     if(path&&REVIEWED_NON_AUTHORITY_STATIC.has(path))return reviewedStaticResponse(event,url,path);
     if(!path)return verifiedReleaseUnavailable(Object.assign(new Error('Legacy ARC request path is unavailable.'),{code:'LEGACY_PATH_UNAVAILABLE'}));

@@ -63,7 +63,7 @@ async function memory() {
 async function fixture({posted=true, scored=true}={}) {
   const db=await memory(), now='2026-10-05T12:00:00Z';
   const activity=Activity.create({storage:db,actor:'teacher',now:()=>now});
-  const grade=Grade.create({storage:db,actor:'teacher',now:()=>now});
+  const grade=Grade.create({storage:db,actor:'teacher',isolatedVerification:true,now:()=>now});
   const p6=P6.create({authorityState:'V8_ISOLATED_VERIFICATION',databaseName:P6.isolatedDatabaseName,storage:db,projection:Projection,activity,project:{},assessment:grade});
   const p9=P9.create({authorityState:'V8_ISOLATED_VERIFICATION',databaseName:P9.isolatedDatabaseName,storage:db,projection:Projection,gradebook:grade});
   const base={studentId:'s1',sectionId:'sec1',schoolDate:'2026-10-05'};

@@ -24,7 +24,7 @@ const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('Cont
  async function setup(){
   const controller=ArcV8Storage.create({databaseName:'arc_technical_score_native_test_'+crypto.randomUUID(),crypto,indexedDB}),db=await controller.open();db.generateId=controller.generateId;
   for(const [store,rows] of Object.entries(seed))for(const row of rows)await db.add(store,row);
-  const now='2026-10-05T12:00:00Z',activity=ArcV8Activity.create({storage:db,actor:'teacher',now:()=>now}),grade=ArcV8Gradebook.create({storage:db,actor:'teacher',now:()=>now});
+  const now='2026-10-05T12:00:00Z',activity=ArcV8Activity.create({storage:db,actor:'teacher',now:()=>now}),grade=ArcV8Gradebook.create({storage:db,actor:'teacher',isolatedVerification:true,now:()=>now});
   const p6=ArcProjectTechnicalAuthorityAdapter.create({authorityState:'V8_ISOLATED_VERIFICATION',databaseName:ArcProjectTechnicalAuthorityAdapter.isolatedDatabaseName,storage:db,projection:ArcAcademicConsumerProjection,activity,project:{},assessment:grade});
   const p9=ArcGradebookAuthorityAdapter.create({authorityState:'V8_ISOLATED_VERIFICATION',databaseName:ArcGradebookAuthorityAdapter.isolatedDatabaseName,storage:db,projection:ArcAcademicConsumerProjection,gradebook:grade});
   const base={studentId:'s1',sectionId:'sec1',schoolDate:'2026-10-05'};

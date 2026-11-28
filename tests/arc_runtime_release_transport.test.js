@@ -84,5 +84,47 @@ await test('Transition-02 rollback and return clear a routing read racing each d
  const deleting=defer(),allowDelete=defer(),remove=caches.delete.bind(caches);caches.delete=async name=>{if(name===T.constants.recoveryCache){deleting.resolve();await allowDelete.promise;}return remove(name);};
  switching=pick('return');await deleting.promise;assert.equal((await current.coordinator.currentVerified()).releaseId,old.e.manifest.releaseId);allowDelete.resolve();assert.equal((await switching).state,'CURRENT_RELEASE_RESTORED');assert.equal((await current.coordinator.currentVerified()).releaseId,current.e.manifest.releaseId);
 });
+
+await test('A waiting-role read between Apply and browser promotion cannot strand active routing',async()=>{
+ const f=await fixture({count:10});const ready=await ok(f.coordinator,T.constants.types.provision,'stage',f.payload);
+ await ok(f.coordinator,T.constants.types.apply,ready.applyNonce,{applyToken:ready.applyToken,releaseId:ready.releaseId,manifestSha256:ready.manifestSha256,closureSha256:ready.closureSha256,receiptSha256:ready.receiptSha256});
+ assert.equal(f.role,'waiting');
+ assert.equal((await ok(f.coordinator,T.constants.types.query,'last-waiting-query')).state,'LEGACY_UNIDENTIFIED');
+ f.role='active';
+ const found=await f.coordinator.currentVerified();
+ assert.equal(found?.releaseId,ready.releaseId,'Active worker reused a waiting-scoped routing decision');
+ assert.equal(found?.lifecycleState,'activation_requested');
+});
+
+
+await test('An in-flight waiting verification cannot replace or clear the active memo after promotion',async()=>{
+ const f=await fixture({count:10});const ready=await ok(f.coordinator,T.constants.types.provision,'stage',f.payload);
+ await ok(f.coordinator,T.constants.types.apply,ready.applyNonce,{applyToken:ready.applyToken,releaseId:ready.releaseId,manifestSha256:ready.manifestSha256,closureSha256:ready.closureSha256,receiptSha256:ready.receiptSha256});
+ let entered,release;const started=new Promise(r=>{entered=r}),gate=new Promise(r=>{release=r}),keys=f.caches.keys.bind(f.caches);let block=true;
+ f.caches.keys=async()=>{if(block){block=false;entered();await gate;}return keys();};
+ const slow=f.coordinator.currentVerified();
+ try{
+  await started;f.role='active';
+  const result=await f.coordinator.currentVerified();assert.equal(result?.releaseId,ready.releaseId);assert.equal(result?.lifecycleState,'activation_requested');
+ }finally{release();}
+ assert.equal(await slow,null);
+ assert.equal((await f.coordinator.currentVerified()).releaseId,ready.releaseId);
+});
+
+
+await test('An in-flight persisted role read cannot undo the browser activate event',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm'),source=fs.readFileSync('sw.js','utf8');
+ const from=source.indexOf('let releaseWorkerLifecycleRole='),to=source.indexOf("self.addEventListener('activate'",from);assert(from>=0&&to>from);
+ let entered,unblock,claim;const started=new Promise(r=>{entered=r}),pending=new Promise(r=>{unblock=r});let reads=0;
+ const sandbox={CACHE:'fixture',WORKER_ROLE_PATH:'fixture-role',WORKER_UPGRADE_PATH:'fixture-upgrade',Response,
+  caches:{open:async()=>({match:async()=>{reads++;entered();await pending;return new Response('waiting')},put:async()=>{}})},
+  self:{addEventListener:(name,f)=>{assert.equal(name,'activate');sandbox.activate=f},clients:{claim:async()=>{claim=true}}}};
+ const end=source.indexOf('\n',to);
+ vm.runInNewContext(source.slice(from,end)+'\nthis.readRole=persistedWorkerLifecycleRole;',sandbox);
+ const first=sandbox.readRole();await started;let activation;
+ sandbox.activate({waitUntil:p=>{activation=p}});await activation;assert(claim);
+ unblock();assert.equal(await first,'active');assert.equal(await sandbox.readRole(),'active');assert.equal(reads,1);
+});
+
 if(!process.exitCode)console.log(`\n${pass}/${total} ARC Stage 1D-I2 release transport tests passed.`);
 })();

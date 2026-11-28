@@ -40,7 +40,7 @@
 
   function createWorkerCoordinator(options){
     options=options||{};
-    var provenance=options.provenance,closure=options.closureVerifier,cacheApi=options.caches,fetcher=options.fetch,origin=options.origin||'',baseUrl=options.baseUrl||origin,role=options.lifecycleRole,skipWaiting=options.skipWaiting,expectedBuildIdentity=options.expectedBuildIdentity||null,recoveryCapability=options.recoveryCapability||'instructor-first-update-recovery-1',activeProvision=null,routingReleasePromise=null;
+    var provenance=options.provenance,closure=options.closureVerifier,cacheApi=options.caches,fetcher=options.fetch,origin=options.origin||'',baseUrl=options.baseUrl||origin,role=options.lifecycleRole,skipWaiting=options.skipWaiting,expectedBuildIdentity=options.expectedBuildIdentity||null,recoveryCapability=options.recoveryCapability||'instructor-first-update-recovery-1',activeProvision=null,routingReleaseMemo=null;
     if(!provenance||typeof provenance.validateReleaseManifest!=='function'||typeof provenance.validateReceipt!=='function'||typeof provenance.sha256!=='function'||typeof provenance.canonicalize!=='function')fail('PROVENANCE_DEPENDENCY_REQUIRED','Accepted Stage 1D-Core provenance validators are required.');
     if(!closure||typeof closure.verify!=='function')fail('CLOSURE_DEPENDENCY_REQUIRED','Accepted Stage 1D-Core closure verifier is required.');
     if(!cacheApi||typeof cacheApi.open!=='function'||typeof cacheApi.keys!=='function'||typeof cacheApi.delete!=='function'||typeof fetcher!=='function')fail('BROWSER_DEPENDENCY_REQUIRED','Injected Cache and Fetch interfaces are required.');
@@ -63,7 +63,7 @@
       return Object.freeze({state:'VERIFIED_RELEASE',lifecycleState:sentinel.lifecycleState,cacheName:name,releaseId:manifest.releaseId,manifestSha256:manifest.manifestSha256,closureSha256:manifest.closureSha256,receiptSha256:checked.receiptSha256,assetCount:result.assetCount,manifest:manifest,receipt:r.parsed});
     }
     async function oneByLifecycle(states){var list=await verifiedCaches(function(manifest,sentinel){return(!expectedBuildIdentity||manifest.buildIdentity===expectedBuildIdentity)&&states.includes(sentinel.lifecycleState);});if(list.length>1)fail('AMBIGUOUS_VERIFIED_RELEASE','More than one verified release cache is eligible for this worker.',{cacheNames:list.map(function(x){return x.cacheName;})});return list[0]||null;}
-    async function oneVerified(){return oneByLifecycle((await currentRole())==='waiting'?['verified_waiting']:['activation_requested','active_healthy']);}
+    async function oneVerified(roleNow){return oneByLifecycle((roleNow||await currentRole())==='waiting'?['verified_waiting']:['activation_requested','active_healthy']);}
     function expectedReleaseStatePresent(){if(!expectedStatePromise){var checking=scanExpectedReleaseState();expectedStatePromise=checking;checking.catch(function(){if(expectedStatePromise===checking)expectedStatePromise=null;});}return expectedStatePromise;}
     async function scanExpectedReleaseState(){if(!expectedBuildIdentity)return false;var names=(await cacheApi.keys()).filter(function(name){return name.indexOf(PREFIX)===0;});for(var name of names){try{var cache=await cacheApi.open(name),text=await readText(cache,MANIFEST_PATH),manifest=await provenance.validateReleaseManifest(canonicalBytes(provenance,text,'manifest').text);if(manifest.buildIdentity===expectedBuildIdentity)return true;}catch(ignore){}}return false;}
     var predecessorVerification=null;
@@ -76,14 +76,15 @@
     async function oneActivePending(){return(await currentRole())==='active'?oneByLifecycle(['verified_waiting']):null;}
     function compatibleForRecovery(candidate,current){return candidate.manifest.schemaVersion===current.manifest.schemaVersion&&candidate.manifest.indexedDbVersion===current.manifest.indexedDbVersion&&candidate.manifest.storeCount===current.manifest.storeCount&&provenance.canonicalize(candidate.manifest.domainBounds)===provenance.canonicalize(current.manifest.domainBounds);}
     async function readRecoverySelection(){var names=await cacheApi.keys();if(!names.includes(RECOVERY_CACHE))return null;var cache=await cacheApi.open(RECOVERY_CACHE),text=await readText(cache,RECOVERY_PATH),value=canonicalBytes(provenance,text,'recovery selection').parsed;exactKeys(value,['currentCacheName','currentReleaseId','format','selectedCacheName','selectedReleaseId'],'recovery selection');if(value.format!=='ARC_RUNTIME_RELEASE_RECOVERY_SELECTION')fail('RECOVERY_SELECTION_INVALID','Code recovery selection is invalid.');return value;}
-    async function resolveRoutingRelease(){var current=await oneVerified();if((await currentRole())!=='active')return current;var selected=await readRecoverySelection();if(!selected)return current;if(!current||current.cacheName!==selected.currentCacheName||current.releaseId!==selected.currentReleaseId)fail('RECOVERY_CURRENT_RELEASE_MISMATCH','Recovery selection is not bound to the current verified release.');var candidate=await verifyCache(selected.selectedCacheName);if(candidate.releaseId!==selected.selectedReleaseId||candidate.lifecycleState!=='active_healthy'||!compatibleForRecovery(candidate,current))fail('RECOVERY_SELECTION_INVALID','Selected recovery release is no longer eligible.');return Object.freeze(Object.assign({},candidate,{recoverySelected:true,currentReleaseId:current.releaseId,currentCacheName:current.cacheName}));}
+    async function resolveRoutingRelease(roleNow){var current=await oneVerified(roleNow);if(roleNow!=='active')return current;var selected=await readRecoverySelection();if(!selected)return current;if(!current||current.cacheName!==selected.currentCacheName||current.releaseId!==selected.currentReleaseId)fail('RECOVERY_CURRENT_RELEASE_MISMATCH','Recovery selection is not bound to the current verified release.');var candidate=await verifyCache(selected.selectedCacheName);if(candidate.releaseId!==selected.selectedReleaseId||candidate.lifecycleState!=='active_healthy'||!compatibleForRecovery(candidate,current))fail('RECOVERY_SELECTION_INVALID','Selected recovery release is no longer eligible.');return Object.freeze(Object.assign({},candidate,{recoverySelected:true,currentReleaseId:current.releaseId,currentCacheName:current.cacheName}));}
     var expectedStatePromise=null;
-    function invalidateRoutingRelease(){routingReleasePromise=null;expectedStatePromise=null;}
+    function invalidateRoutingRelease(){routingReleaseMemo=null;expectedStatePromise=null;}
     async function routingRelease(){
-      if(routingReleasePromise)return routingReleasePromise;
-      var pending=resolveRoutingRelease();routingReleasePromise=pending;
-      try{return await pending;}
-      catch(error){if(routingReleasePromise===pending)routingReleasePromise=null;throw error;}
+      var roleNow=await currentRole();
+      if(routingReleaseMemo&&routingReleaseMemo.role===roleNow)return routingReleaseMemo.promise;
+      var entry={role:roleNow,promise:resolveRoutingRelease(roleNow)};routingReleaseMemo=entry;
+      try{return await entry.promise;}
+      catch(error){if(routingReleaseMemo===entry)routingReleaseMemo=null;throw error;}
     }
     async function writeSentinel(found,lifecycleState){invalidateRoutingRelease();var cache=await cacheApi.open(found.cacheName),text=provenance.canonicalize({assetCount:found.assetCount,cacheName:found.cacheName,closureSha256:found.closureSha256,format:'ARC_RUNTIME_RELEASE_CACHE_SENTINEL',lifecycleState:lifecycleState,manifestSha256:found.manifestSha256,receiptSha256:found.receiptSha256,releaseId:found.releaseId,verified:true});await cache.put(scoped(SENTINEL_PATH),responseFromText(text));invalidateRoutingRelease();return verifyCache(found.cacheName);}
     async function readStaging(name){

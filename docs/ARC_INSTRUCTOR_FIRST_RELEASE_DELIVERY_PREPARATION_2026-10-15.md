@@ -41,6 +41,16 @@ Observed raw-content behavior on 2026-10-15:
 - installed Edge successfully fetched the configured channel URL shape, immutable evidence URLs, and same-origin `/Arc-Pilot/` assets in the isolated rehearsal;
 - browser-standard CORS is viable for Android Chrome. No Samsung or Android device acceptance is claimed.
 
+## Owner-approved independent Codex route (2026-11-28)
+
+Koby Carson authorizes Data to coordinate release and device verification without a manual ChatGPT handoff. A separate Codex review session that did not author the candidate must actually assess and explicitly accept the exact candidate commit and tree before publication. It must be read-only and must not publish or edit the candidate. Keep its original decision and test evidence; rerun review for any change to the candidate. Neither silence, a failed review run, an automated test pass, nor Data reviewing its own patch counts as independent acceptance.
+
+After main CI and public byte verification, Data is the release operator and may assemble the canonical receipt from actual independent Codex evidence. Record Codex as the reviewer and Data as the operator in the accompanying review and verification record, and bind that exact record through the receipt evidence SHA-256. Require exact candidate commit/tree and manifest, successful main CI and Pages checks, deployed asset hashes, immutable URLs, exact reviewer acceptance, and verified rollback/recovery. Do not claim Data independently authored the review or attribute Codex evidence to ChatGPT. This is still a repository custody and governance rule, not cryptographic reviewer authentication.
+
+The new channel is `arc-update-channel-codex-v1.json`. Its exact accepted reviewer identity is `Codex - ARC independent technical release reviewer`. Existing installations can reach it through the newly installed waiting worker on the same service-worker URL; the old page and old ChatGPT evidence pointer remain unchanged. Do not change the old channel or recycle its receipts. The waiting worker must verify the new canonical evidence and every asset before exposure of Apply; never auto-apply. If the browser cannot verify a candidate, retain the known-good release.
+
+For the Codex lane use the order below with the new channel filename; step 6 means Data assembles the exact receipt only from the separately recorded Codex acceptance and verified publication evidence. The old step 6 still applies to legacy v1, which remains available for historical recovery. The new route does not change classroom-data, schema, OneDrive, or device safety gates.
+
 ## Publication and evidence activation order
 
 1. Independently accept the final local candidate commit/tree and review package.

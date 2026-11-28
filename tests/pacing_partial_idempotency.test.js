@@ -1,0 +1,23 @@
+
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync('index.html','utf8');
+const source=html.slice(html.indexOf('function mutatePacingItemForAction('),html.indexOf('function classForecastImpact('));
+let lessons={items:[{id:'l',actualDates:[],status:'forecasted',plannedPeriods:4,remainingPeriods:4}],includeOpenShop:false};
+let calculations=0;
+const box={pacingPlan:()=>lessons,computePacingForecast:()=>{calculations++},addDaysKey:()=> 'next-date',nextEligiblePacingDate:()=> 'next-eligible'};
+vm.runInNewContext(source,box);
+const action=(status,date)=>box.mutatePacingItemForAction('wt','s','l',status,date);
+assert.equal(action('partial','2026-11-23'),true);
+assert.equal(lessons.items[0].remainingPeriods,3);
+const before=JSON.stringify(lessons);
+assert.equal(action('partial','2026-11-23'),false);
+assert.equal(JSON.stringify(lessons),before);
+assert.equal(calculations,1);
+assert.equal(action('partial','2026-11-24'),true);
+assert.equal(lessons.items[0].remainingPeriods,2);
+assert.equal(action('completed','2026-11-24'),true);
+assert.deepEqual(lessons.items[0].actualDates,['2026-11-23','2026-11-24']);
+assert.equal(action('partial','2026-11-25'),false);
+assert.equal(lessons.items[0].status,'completed');
+assert.equal(lessons.items[0].remainingPeriods,0);
+console.log('PASS same-date partial replay is inert; distinct date and completion work');

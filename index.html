@@ -2064,7 +2064,8 @@ function editPacingStatus(course, sectionId, itemId) {
 }
 function applyPacingStatus(course, sectionId, itemId, status) {
     let d = document.getElementById("paceStatusDate").value || dateKey();
-    mutatePacingItemForAction(course, sectionId, itemId, status, d);
+    if (!mutatePacingItemForAction(course, sectionId, itemId, status, d))
+        return alert("No change. This lesson is completed or already has a record for that date.");
     save();
     closeNavOverlay();
     renderPacingPlanner(course, sectionId);
@@ -3379,7 +3380,9 @@ function mutatePacingItemForAction(course, sectionId, itemId, action, d) {
     var _a, _b, _c;
     let p = pacingPlan(sectionId), x = p.items.find(y => y.id === itemId);
     if (!x)
-        return;
+        return false;
+    if (action === "partial" && (!d || x.status === "completed" || (x.actualDates || []).includes(d)))
+        return false;
     x.actualDates = x.actualDates || [];
     if (action === "completed") {
         if (d && !x.actualDates.includes(d))
@@ -3406,6 +3409,7 @@ function mutatePacingItemForAction(course, sectionId, itemId, action, d) {
         x.remainingPeriods = oldRemaining + 1;
     }
     computePacingForecast(sectionId);
+    return true;
 }
 function classForecastImpact(course, sectionId, itemId, action, d) {
     var _a, _b;
@@ -3438,7 +3442,8 @@ function reviewClassForecastAction(course, sectionId, itemId, action) {
 }
 function applyClassForecastAction(course, sectionId, itemId, action, d) {
     var _a, _b;
-    mutatePacingItemForAction(course, sectionId, itemId, action, d);
+    if (!mutatePacingItemForAction(course, sectionId, itemId, action, d))
+        return alert("No change. This lesson is completed or already has a record for that date.");
     save();
     (_a = document.getElementById("forecastImpactOverlay")) === null || _a === void 0 ? void 0 : _a.remove();
     (_b = document.getElementById("classForecastOverlay")) === null || _b === void 0 ? void 0 : _b.remove();

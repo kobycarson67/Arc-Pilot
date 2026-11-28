@@ -50,7 +50,7 @@ assert.equal(currentRead('sw.js').replaceAll(nextQuery+currentSuffix,nextQuery),
 assert.equal(currentRead('src/arc_runtime_release_transport.js'),transport);
 console.log('PASS archived exact Scenario/Gradebook and verified fictional results update boundaries');
 
-const repairRead=f=>fs.readFileSync(f,'utf8'),repairBuild=build(repairRead('app-build.js')),repairSuffix='-scenario-work-cues-1';
+const repairRead=f=>cp.execFileSync('git',['show','b197f31e8f7ccdbe0b3312e668d790965829c3f0'+':'+f],{encoding:'utf8'}),repairBuild=build(repairRead('app-build.js')),repairSuffix='-scenario-work-cues-1';
 assert.equal(repairBuild.build,currentBuild.build+repairSuffix);
 assert.equal(repairBuild.shell,currentBuild.shell+repairSuffix);
 assert.equal(repairBuild.releasePredecessorId,'arc-release-sha256:d5d99893bfde2e68503df0a852df741e02dc2f31ac338203a83e23b423233d74');
@@ -64,3 +64,19 @@ assert.equal(repairRead('sw.js').replaceAll(nextQuery+currentSuffix+repairSuffix
 assert.equal(repairRead('src/arc_runtime_release_transport.js'),transport);
 assert.equal(repairRead('src/simulation_foundation.js'),currentRead('src/simulation_foundation.js'));
 console.log('PASS exact archived releases and scenario cues transport boundaries');
+
+const pacingRead=f=>fs.readFileSync(f,'utf8'),pacingBuild=build(pacingRead('app-build.js')),pacingSuffix='-pacing-partial-replay-1';
+assert.equal(pacingBuild.build,repairBuild.build+pacingSuffix);
+assert.equal(pacingBuild.shell,repairBuild.shell+pacingSuffix);
+assert.equal(pacingBuild.releasePredecessorId,'arc-release-sha256:846fa4bdba450ab9efa009a7f0f73f4af591d0617f50668a9fc0732e5f0dbbd9');
+assert.equal(pacingBuild.releaseEvidenceEndpoint,repairBuild.releaseEvidenceEndpoint);
+assert.equal(pacingBuild.releaseReviewerAuthority,repairBuild.releaseReviewerAuthority);
+const pacingContract=JSON.parse(pacingRead(f));
+assert.equal(pacingContract.buildIdentity,pacingBuild.build);
+assert.deepEqual({...pacingContract,buildIdentity:repairContract.buildIdentity},repairContract);
+const repairQuery=nextQuery+currentSuffix+repairSuffix;
+assert.equal(pacingRead('sw.js').split('\n')[0].split(repairQuery+pacingSuffix).length-1,5);
+assert.equal(pacingRead('sw.js').replaceAll(repairQuery+pacingSuffix,repairQuery),repairRead('sw.js'));
+assert.equal(pacingRead('src/arc_runtime_release_transport.js'),transport);
+assert.equal(pacingRead('src/class_forecast.js'),repairRead('src/class_forecast.js'));
+console.log('PASS exact archived scenario cues and pacing update boundaries');

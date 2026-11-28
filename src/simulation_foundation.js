@@ -62,7 +62,7 @@
       writeVerified(ACTIVE_KEY,marker);
       return {definition:definition,state:simulationState,snapshot:clone(saved),active:marker};
     }
-    function saveActive(state){var marker=active();if(!marker)throw new Error('No simulation is active.');return verifiedState(writeVerified(STATE_PREFIX+marker.scenarioId,stateEnvelope(marker.scenarioId,state)),marker.scenarioId);}
+    function saveActive(state,expected){var marker=active();if(!marker)throw new Error('No simulation is active.');if(expected&&(marker.scenarioId!==expected.scenarioId||marker.snapshotId!==expected.snapshotId))throw new Error('The active fictional scenario changed.');return verifiedState(writeVerified(STATE_PREFIX+marker.scenarioId,stateEnvelope(marker.scenarioId,state)),marker.scenarioId);}
     function resume(){var marker=active();if(!marker)return null;return {definition:scenario(marker.scenarioId),state:loadScenario(marker.scenarioId),active:marker};}
     function leave(state){
       var marker=active();if(!marker)throw new Error('No simulation is active.');saveActive(state);
@@ -75,5 +75,53 @@
     function reset(){var marker=active();if(!marker)throw new Error('No simulation is active.');var initial=canonical(marker.scenarioId);validate(initial);var state=verifiedState(writeVerified(STATE_PREFIX+marker.scenarioId,stateEnvelope(marker.scenarioId,initial)),marker.scenarioId);return {definition:scenario(marker.scenarioId),state:state};}
     return {active:active,enter:enter,leave:leave,resume:resume,reset:reset,saveActive:saveActive,loadScenario:loadScenario,snapshots:snapshots,keys:{active:ACTIVE_KEY,snapshots:SNAPSHOT_KEY,statePrefix:STATE_PREFIX}};
   }
-  return {VERSION:VERSION,MAX_SNAPSHOTS:MAX_SNAPSHOTS,SCENARIOS:SCENARIOS,scenario:scenario,create:create};
+
+  var ACTIVITY_KEY='fictionalInstructorActivityLibrary';
+  function assertFictional(id,state){
+    var marker=state&&state.simulationFixture;
+    if(!scenario(id)||!marker||marker.fictional!==true||marker.scenarioId!==id)throw new Error('A matching fictional scenario is required.');
+  }
+  function instructorActivities(id,state,type,course,includeArchived){
+    assertFictional(id,state);
+    var rows=state[ACTIVITY_KEY]||[];
+    return clone(rows.filter(function(row){return row.type===type&&row.course===course&&(includeArchived||!row.archived);}).map(function(row){
+      var latest=row.versions[row.versions.length-1];
+      return{id:latest.versionId,definitionId:row.definitionId,definitionRevision:row.revision,title:latest.titleSnapshot,archived:row.archived,version:latest};
+    }));
+  }
+  function activityChange(id,state,action,input){
+    assertFictional(id,state);input=input||{};
+    var type=input.activityType,course=input.course;
+    if(['Practice','Skill Challenge'].indexOf(type)<0||['wt','awt'].indexOf(course)<0)throw new Error('Choose a valid fictional Activity type and course.');
+    if(['activity-definition-create','activity-definition-revise','definition-archive','definition-restore'].indexOf(action)<0)throw new Error('This fictional Activity action is not supported.');
+    var next=clone(state),rows=next[ACTIVITY_KEY]||(next[ACTIVITY_KEY]=[]),row;
+    var title=String(input.title||'').trim();
+    if(action==='activity-definition-create'||action==='activity-definition-revise'){
+      if(!title)throw new Error('Enter a title.');
+    }
+    if(action==='activity-definition-create'){
+      if(typeof input.newId!=='string'||!/^simulation-activity-[a-z0-9-]+$/i.test(input.newId)||rows.some(function(entry){return entry.definitionId===input.newId;}))throw new Error('A new unique fictional Activity identity is required.');
+      row={definitionId:input.newId,type:type,course:course,revision:1,archived:false,versions:[]};
+      rows.push(row);
+      var draft=input.version||{};
+      row.versions.push({versionId:row.definitionId+'-v1',definitionId:row.definitionId,versionNumber:1,titleSnapshot:title,instructions:String(draft.instructions||''),publicationState:'Approved'});
+    }else{
+      row=rows.find(function(candidate){return candidate.definitionId===input.definitionId&&candidate.type===type&&candidate.course===course;});
+      var current=row&&row.versions[row.versions.length-1];
+      if(!row||row.revision!==input.expectedRevision||!current||current.versionId!==input.sourceVersionId)throw new Error('This fictional Activity changed. Reopen the library and try again.');
+      if(action==='activity-definition-revise'){
+        if(row.archived)throw new Error('Restore the fictional Activity before editing.');
+        var versionNumber=current.versionNumber+1;
+        row.versions.push(Object.assign({},current,{versionId:row.definitionId+'-v'+versionNumber,versionNumber:versionNumber,titleSnapshot:title}));
+      }else{
+        var archived=action==='definition-archive';
+        if(row.archived===archived)throw new Error('This fictional Activity is already '+(archived?'archived.':'active.'));
+        row.archived=archived;
+      }
+      row.revision++;
+    }
+    return next;
+  }
+
+  return {VERSION:VERSION,MAX_SNAPSHOTS:MAX_SNAPSHOTS,SCENARIOS:SCENARIOS,scenario:scenario,create:create,instructorActivities:instructorActivities,activityChange:activityChange};
 }));

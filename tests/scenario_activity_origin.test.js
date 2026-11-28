@@ -1,0 +1,21 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+test('stale Scenario and Live Activity actions cannot cross their opening context',async()=>{
+ const h=fs.readFileSync('index.html','utf8'),cut=(a,b)=>{const i=h.indexOf(a),j=h.indexOf(b,i);assert(i>=0&&j>i);return h.slice(i,j);};
+ const item={id:'version1',title:'First',definitionId:'definition',definitionRevision:1,version:{versionNumber:1}},calls=[],alerts=[];
+ let active={scenarioId:'test-1',snapshotId:'one'},promptAction=()=> 'Fictional',editor;
+ const world={simulationActive:()=>active,simulationStartupError:false,routeScenarioActivity:(...x)=>calls.push(['fictional',...x]),routeProjectTechnicalAuthority:async(...x)=>calls.push(['live',...x]),activityOwnerLibrary:()=>[item],prompt:()=>promptAction(),alert:x=>alerts.push(x),document:{getElementById:()=>editor},showArcFeedback:()=>{},renderPracticeLibrary:()=>{}};
+ vm.runInNewContext(cut('let ownedActivityAuthorityEpoch=0;','function routeScenarioActivity(')+cut('async function saveOwnedActivity(', 'function ownedActivitySectionOptions(')+cut('async function reviseOwnedActivity(', 'function renderSkillChallengeLibrary('),world);
+ const make=origin=>{const fields={'#ownedActivityResult':{textContent:''},'#ownedActivityTitle':{value:'Fictional'},'#ownedActivityInstructions':{value:''}};return{dataset:{activityOrigin:origin},querySelector:s=>fields[s],remove:()=>{}};};
+ const first=world.ownedActivityOrigin();editor=make(first);active=null;
+ await world.saveOwnedActivity('Practice','wt',editor);
+ await world.reviseOwnedActivity('Practice','wt','version1',false,first);
+ await world.reviseOwnedActivity('Practice','wt','version1',true,first);
+ await world.archiveOwnedActivity('Practice','wt','version1',false,first);
+ assert.match(editor.querySelector('#ownedActivityResult').textContent,/ACTIVITY_CONTEXT_CHANGED/);assert.equal(alerts.length,3);assert.equal(calls.length,0);
+ const live=world.ownedActivityOrigin();editor=make(live);active={scenarioId:'test-2',snapshotId:'two'};
+ await world.saveOwnedActivity('Practice','wt',editor);assert.match(editor.querySelector('#ownedActivityResult').textContent,/ACTIVITY_CONTEXT_CHANGED/);assert.equal(calls.length,0);
+ const second=world.ownedActivityOrigin();promptAction=()=>{active={scenarioId:'test-2',snapshotId:'third'};return 'Fictional';};
+ await world.reviseOwnedActivity('Practice','wt','version1',true,second);assert.equal(calls.length,0);assert.match(alerts.at(-1),/ACTIVITY_CONTEXT_CHANGED/);
+ await world.archiveOwnedActivity('Practice','wt','version1',false,world.ownedActivityOrigin());assert.equal(calls.length,1);assert.equal(calls[0][0],'fictional');
+});

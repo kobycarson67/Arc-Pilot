@@ -12,4 +12,39 @@ test('restart resumes active simulation',()=>{let store=storage(),clock={value:'
 test('scenario saves are mutually isolated',()=>{let store=storage(),clock={value:'2026-09-19T10:04:00Z'},m=manager(store,clock),r=m.enter('test-1',state('live'),{});r.state.classes.wt[0].name='one';m.leave(r.state);clock.value='2026-09-19T10:05:00Z';r=m.enter('test-2',state('live-two'),{});r.state.classes.wt[0].name='two';m.leave(r.state);assert.equal(m.loadScenario('test-1').classes.wt[0].name,'one');assert.equal(m.loadScenario('test-2').classes.wt[0].name,'two');});
 test('reset changes only active simulation and preserves live snapshots',()=>{let store=storage(),clock={value:'2026-09-19T10:06:00Z'},m=manager(store,clock),r=m.enter('test-3',state('live'),{}),snapshotCount=m.snapshots().length;r.state.classes.wt[0].name='dirty';m.saveActive(r.state);let reset=m.reset();assert.equal(reset.state.classes.wt[0].name,'canonical-test-3');assert.equal(m.snapshots().length,snapshotCount);assert.equal(m.active().scenarioId,'test-3');});
 test('safety snapshots retain latest five',()=>{let store=storage(),clock={value:''},m=manager(store,clock);for(let i=0;i<7;i++){clock.value='2026-09-19T10:0'+i+':00Z';let r=m.enter('test-4',state('live-'+i),{});m.leave(r.state);}assert.equal(m.snapshots().length,5);assert.equal(m.snapshots()[0].state.classes.wt[0].name,'live-6');});
+
+test('fictional Activity authoring is scoped, versioned, and cannot touch Live or another scenario',()=>{
+ const store=storage(),clock={value:'2026-09-19T10:10:00Z'},live=state('live');
+ store.data.weld_v013=JSON.stringify(live);
+ const m=Simulation.create({storage:store,integrity:Deployment.stateIntegrity,verifyIntegrity:Deployment.verifyStateIntegrity,canonicalState:id=>({...state('canonical-'+id),simulationFixture:{scenarioId:id,fictional:true}}),now:()=>clock.value});
+ const entry=m.enter('test-1',live,{});
+ const cmd=(source,action,input)=>Simulation.activityChange('test-1',source,action,{activityType:'Practice',course:'wt',...input});
+ assert.throws(()=>cmd(live,'activity-definition-create',{title:'Wrong space'}),/matching fictional scenario/);
+ assert.throws(()=>cmd(entry.state,'activity-assign',{title:'Unsupported'}),/not supported/);
+ const created=m.saveActive(cmd(entry.state,'activity-definition-create',{title:'First',newId:'simulation-activity-0001',version:{instructions:'Fictional directions'}}),entry.active);
+ assert.equal(Simulation.instructorActivities('test-1',entry.state,'Practice','wt',false).length,0);
+ const item=Simulation.instructorActivities('test-1',created,'Practice','wt',false)[0];
+ const identity={definitionId:item.definitionId,expectedRevision:item.definitionRevision,sourceVersionId:item.id};
+ const revised=m.saveActive(cmd(created,'activity-definition-revise',{...identity,title:'Second'}),entry.active);
+ const revisions=revised.fictionalInstructorActivityLibrary[0].versions;
+ assert.deepEqual(revisions.map(v=>[v.versionNumber,v.titleSnapshot,v.instructions]),[[1,'First','Fictional directions'],[2,'Second','Fictional directions']]);
+ assert.throws(()=>cmd(revised,'activity-definition-revise',{...identity,title:'Stale'}),/changed/);
+ assert.throws(()=>cmd(revised,'activity-definition-revise',{...identity,course:'awt',title:'Wrong course'}),/changed/);
+ const latest=Simulation.instructorActivities('test-1',revised,'Practice','wt',false)[0];
+ const archived=cmd(revised,'definition-archive',{definitionId:latest.definitionId,expectedRevision:latest.definitionRevision,sourceVersionId:latest.id});
+ assert.equal(Simulation.instructorActivities('test-1',archived,'Practice','wt',false).length,0);
+ assert.equal(Simulation.instructorActivities('test-1',archived,'Practice','wt',true)[0].archived,true);
+ const restored=cmd(archived,'definition-restore',{definitionId:latest.definitionId,expectedRevision:latest.definitionRevision+1,sourceVersionId:latest.id});
+ const copied=cmd(restored,'activity-definition-create',{title:'Copy',newId:'simulation-activity-0002',version:latest.version});
+ assert.deepEqual(Simulation.instructorActivities('test-1',copied,'Practice','wt',false).map(row=>[row.title,row.version.versionNumber]),[['Second',2],['Copy',1]]);
+ m.saveActive(copied,entry.active);
+ assert.equal(m.resume().state.fictionalInstructorActivityLibrary.length,2);
+ assert.deepEqual(m.leave(m.resume().state).state,live);
+ clock.value='2026-09-19T10:12:00Z';
+ m.enter('test-2',live,{});
+ assert.throws(()=>m.saveActive(copied,entry.active),/active fictional scenario changed/);
+ assert.equal(Simulation.instructorActivities('test-2',m.resume().state,'Practice','wt',true).length,0);
+ assert.equal(store.data.weld_v013,JSON.stringify(live));
+});
+
 if(!process.exitCode)console.log('\n'+pass+'/'+total+' Simulation Foundation tests passed.');

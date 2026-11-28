@@ -1,0 +1,15 @@
+ACCEPTED — commit `597cba8d462111b8e61013d51a7064be4aacad57`, tree `5387192e34bbb863adca13928c5011293242d41d`.
+
+The supplied evidence supports an accepted **bounded technical compatibility receipt** for this exact commit/tree. This is a new post-publication evidence disposition, not a repetition of the earlier pre-publication acceptance.
+
+- The separate technical acceptance addresses rollback invalidation, bounded predecessor verification, staging privilege and explicit Apply. I assessed its findings as supplied evidence; I did not author the candidate or independently repeat its source inspection.
+- The supplied official main records identify the exact candidate SHA and completed success for regression `46132898003`, Pages publication `46132897141` and live verification `46132898105`. Their tree binding comes from the supplied manifest.
+- The supplied 130-row audit covers 114 manifest assets, 11 additional runtime images/icons and five versioned imports. The manifest asset digests match their reported expected and observed digests; all rows report HTTP 200, unchanged exact final URLs and success. The audit identifies the same commit, tree and release ID. I found no supplied-row mismatch.
+- The predecessor and unchanged old-channel records agree on release ID, manifest digest, receipt digest and immutable manifest location. They bind rollback to commit `ef0d7e18319ba54dd2ff65e60b778e7095c6c430`, tree `32847952d3964656a988e5d092ecfecc93255bc6`. The fast-forward record explicitly preserves that rollback target and reports the old channel unchanged.
+- The fictional native records name the candidate release and report cold predecessor fallback, refusal before independent evidence, late-evidence staging, explicit Apply, healthy activation and predecessor retention. Warm coverage reports reviewer refusal, pending-only recovery, offline recovery, CSP enforcement and damaged-cache failure closed.
+
+**Evidence limits:** These are my independent consistency and sufficiency assessments of supplied records. Local inspection could not start because the execution host was unavailable. I did not execute regression commands, public URL fetches or browser scenarios, recompute artifact hashes—including the supplied audit digest—or independently authenticate remote run records. Native logs establish reported fictional scenarios, not physical-device results.
+
+**Remaining device gates:** Samsung installation/update, device-specific cold/warm/offline recovery and rollback verification remain outstanding. Account signing and real classroom-data testing are neither established nor authorized. The manifest preserves the stated V8 academic-schedule/V7 domain boundaries and denies real-student-data authorization.
+
+Data may assemble the canonical receipt and bind these exact review bytes with the frozen evidence and native artifacts, identifying Data as release operator and preserving reviewer attribution. This response issues no receipt and authorizes no channel activation or device update. No changes, signing, classroom-data operations or exports were performed; old verified code and school recovery custody remain preserved.

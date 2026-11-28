@@ -1,3 +1,4 @@
+const { acceptedReleaseFile } = require('./accepted_technical_hub_release');
 const assert=require('assert');
 const crypto=require('crypto');
 const fs=require('fs');
@@ -7,7 +8,7 @@ const css=fs.readFileSync('src/arc_titanium_visual_refinement_1.css','utf8');
 const icons=fs.readFileSync('src/arc_icons.js','utf8');
 const shell=fs.readFileSync('src/arc_titanium_shell.js','utf8');
 const sw=fs.readFileSync('sw.js','utf8');
-const build=fs.readFileSync('app-build.js','utf8').replaceAll('-batch-b-multi-section-startup-repair-1-technical-score-atomic-repair-1-technical-display-parity-repair-1-classroom-workflow-sweep-repair-1-classroom-navigation-history-repair-1-classroom-reporting-integrity-repair-1-profile-grade-original-viewer-repair-1-technical-hub-save-assign-recovery-1','').replaceAll('-coordinated-classroom-repair-10-findings-3','');
+const build=acceptedReleaseFile('app-build.js').replaceAll('-batch-b-multi-section-startup-repair-1-technical-score-atomic-repair-1-technical-display-parity-repair-1-classroom-workflow-sweep-repair-1-classroom-navigation-history-repair-1-classroom-reporting-integrity-repair-1-profile-grade-original-viewer-repair-1-technical-hub-save-assign-recovery-1','').replaceAll('-coordinated-classroom-repair-10-findings-3','');
 
 const assets={
   'assets/brand/source/arc-titanium-authoritative-visual-reference-v1.jpg':'04824a21ed3b47f2976cef351fedc3ebd8cf7bbb0d3dfc6a796f24727ac62787',

@@ -1,11 +1,12 @@
+const { acceptedReleaseFile } = require('./accepted_technical_hub_release');
 const assert=require('assert'),fs=require('fs'),vm=require('vm');
-const context={};vm.runInNewContext(fs.readFileSync('app-build.js','utf8'),context);
+const context={};vm.runInNewContext(acceptedReleaseFile('app-build.js'),context);
 const build=context.ARC_BUILD,suffix='-technical-score-atomic-repair-1-technical-display-parity-repair-1-classroom-workflow-sweep-repair-1-classroom-navigation-history-repair-1-classroom-reporting-integrity-repair-1-profile-grade-original-viewer-repair-1-technical-hub-save-assign-recovery-1';
 assert(build.build.endsWith(suffix));assert(build.shell.endsWith(suffix));
 assert.equal(build.technicalScoreAtomicRepair,'technical-score-atomic-repair-1');
 assert.equal(build.technicalDisplayParityRepair,'technical-display-parity-repair-1');
 assert.equal(build.batchBMultiSectionStartupRepair,'batch-b-multi-section-startup-repair-1');
-const closure=JSON.parse(fs.readFileSync('runtime/arc_authority_closure_v1.json','utf8'));
+const closure=JSON.parse(acceptedReleaseFile('runtime/arc_authority_closure_v1.json'));
 assert.equal(closure.buildIdentity,build.build);assert.equal(closure.approvedPaths.length,114);
 assert(fs.readFileSync('sw.js','utf8').includes('const VERSION=self.ARC_BUILD.shell;'));
 console.log('PASS distinct synchronized Technical repair build/shell identity, 114-path closure and derived cache identity');

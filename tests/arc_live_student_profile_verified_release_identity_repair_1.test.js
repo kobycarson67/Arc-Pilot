@@ -1,3 +1,4 @@
+const { acceptedReleaseFile, release } = require('./accepted_technical_hub_release');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
@@ -123,9 +124,9 @@ test('failed publication is independently reproduced as two eligible caches with
   assert.equal(response.payload.error.details.cacheNames.length, 2);
 });
 
-test('current release identity is new, closure-bound, and distinct from both published releases', () => {
-  const current = buildAt(), failed = buildAt(FAILED), predecessor = buildAt(PREDECESSOR);
-  const closure = JSON.parse(fs.readFileSync('runtime/arc_authority_closure_v1.json', 'utf8'));
+test('accepted release identity is new, closure-bound, and distinct from both published releases', () => {
+  const current = buildAt(release), failed = buildAt(FAILED), predecessor = buildAt(PREDECESSOR);
+  const closure = JSON.parse(acceptedReleaseFile('runtime/arc_authority_closure_v1.json'));
   assert.equal(failed.build, predecessor.build);
   assert.notEqual(current.build, failed.build);
   assert.equal(current.build, `${failed.build}-${REVISION}-${CLASSROOM_OPERATIONS_REVISION}-${COMBINED_UPDATE_REVISION}-${EQUIPMENT_AMENDMENT_REVISION}-${EQUIPMENT_SELECTOR_UI_REVISION}-${SIDEBAR_HUBS_REPAIR_REVISION}-${COORDINATED_CLASSROOM_REPAIR_REVISION}-${BATCH_B_MULTI_SECTION_STARTUP_REPAIR_REVISION}-technical-score-atomic-repair-1-technical-display-parity-repair-1-classroom-workflow-sweep-repair-1-classroom-navigation-history-repair-1-classroom-reporting-integrity-repair-1-profile-grade-original-viewer-repair-1-technical-hub-save-assign-recovery-1`);

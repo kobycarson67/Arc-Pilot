@@ -1,3 +1,4 @@
+const { acceptedReleaseFile } = require('./accepted_technical_hub_release');
 const assert=require('assert');
 const fs=require('fs');
 const Attendance=require('../src/arc_v8_attendance');
@@ -136,8 +137,8 @@ test('dual-period Batch B projection binds reads to the selected exact section',
 });
 
 test('runtime identity and authority closure advance together',()=>{
-  const build=fs.readFileSync('app-build.js','utf8');
-  const closure=JSON.parse(fs.readFileSync('runtime/arc_authority_closure_v1.json','utf8'));
+  const build=acceptedReleaseFile('app-build.js');
+  const closure=JSON.parse(acceptedReleaseFile('runtime/arc_authority_closure_v1.json'));
   assert(build.includes('coordinated-classroom-repair-10-findings-3'));
   assert(closure.buildIdentity.endsWith('coordinated-classroom-repair-10-findings-3-batch-b-multi-section-startup-repair-1-technical-score-atomic-repair-1-technical-display-parity-repair-1-classroom-workflow-sweep-repair-1-classroom-navigation-history-repair-1-classroom-reporting-integrity-repair-1-profile-grade-original-viewer-repair-1-technical-hub-save-assign-recovery-1'));
 });

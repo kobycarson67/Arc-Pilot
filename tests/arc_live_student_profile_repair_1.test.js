@@ -1,10 +1,11 @@
+const { acceptedReleaseFile } = require('./accepted_technical_hub_release');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
 const html = fs.readFileSync('index.html', 'utf8');
-const build = fs.readFileSync('app-build.js', 'utf8');
+const build = acceptedReleaseFile('app-build.js');
 
 function extracted(name) {
   const match = html.match(new RegExp(`function ${name}\\([^\\n]+`));

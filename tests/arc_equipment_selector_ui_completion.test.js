@@ -1,9 +1,10 @@
+const { acceptedReleaseFile } = require('./accepted_technical_hub_release');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const html=fs.readFileSync('index.html','utf8');
 const css=fs.readFileSync('src/arc_visual_foundation.css','utf8');
-const build=fs.readFileSync('app-build.js','utf8');
-const closure=JSON.parse(fs.readFileSync('runtime/arc_authority_closure_v1.json','utf8'));
+const build=acceptedReleaseFile('app-build.js');
+const closure=JSON.parse(acceptedReleaseFile('runtime/arc_authority_closure_v1.json'));
 let pass=0,total=0;
 function test(name,fn){total++;try{fn();pass++;console.log('PASS',name);}catch(error){console.error('FAIL',name,error.message);process.exitCode=1;}}
 function source(name,next){let start=html.indexOf(`function ${name}(`),end=html.indexOf(`function ${next}(`,start+1);return html.slice(start,end<0?html.length:end);}

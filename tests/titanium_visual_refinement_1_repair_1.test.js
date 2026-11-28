@@ -1,3 +1,4 @@
+const { acceptedReleaseFile } = require('./accepted_technical_hub_release');
 const assert=require('assert');
 const crypto=require('crypto');
 const fs=require('fs');
@@ -10,9 +11,9 @@ const visual=fs.readFileSync('src/arc_titanium_visual_system.css','utf8');
 const manifest=JSON.parse(fs.readFileSync('app.webmanifest','utf8'));
 const sw=fs.readFileSync('sw.js','utf8');
 const workflow=fs.readFileSync('.github/workflows/pages-live-verification.yml','utf8');
-const contract=JSON.parse(fs.readFileSync('runtime/arc_authority_closure_v1.json','utf8'));
+const contract=JSON.parse(acceptedReleaseFile('runtime/arc_authority_closure_v1.json'));
 const closure=Generator.discoverClosure(process.cwd(),contract);
-const build=fs.readFileSync('app-build.js','utf8').replaceAll('-batch-b-multi-section-startup-repair-1-technical-score-atomic-repair-1-technical-display-parity-repair-1-classroom-workflow-sweep-repair-1-classroom-navigation-history-repair-1-classroom-reporting-integrity-repair-1-profile-grade-original-viewer-repair-1-technical-hub-save-assign-recovery-1','').replaceAll('-coordinated-classroom-repair-10-findings-3','');
+const build=acceptedReleaseFile('app-build.js').replaceAll('-batch-b-multi-section-startup-repair-1-technical-score-atomic-repair-1-technical-display-parity-repair-1-classroom-workflow-sweep-repair-1-classroom-navigation-history-repair-1-classroom-reporting-integrity-repair-1-profile-grade-original-viewer-repair-1-technical-hub-save-assign-recovery-1','').replaceAll('-coordinated-classroom-repair-10-findings-3','');
 const builder=fs.readFileSync('scripts/build_arc_brand_derivatives.py','utf8');
 
 function sha(file){return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');}

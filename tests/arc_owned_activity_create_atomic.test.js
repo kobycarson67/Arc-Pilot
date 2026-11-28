@@ -53,4 +53,23 @@ for(const [type,course,points] of fixtures){
  assert.deepEqual(f.db.snapshot(),committed,type+' a stale or duplicate write cannot change any persisted record');
  console.log('PASS '+type+' atomic edit, duplicate handling, and historical assignment preservation');
 }
+
+ const html=require('fs').readFileSync('index.html','utf8');
+ const start=html.indexOf('async function saveOwnedActivity('),end=html.indexOf('\nfunction ',start);
+ assert(start>=0&&end>start,'Normal create handler not found');
+ const button={disabled:false},title={value:'Fictional practice'},result={textContent:''},directions={value:'Fictional directions'};
+ const selector={'button[data-owned-activity-save]':button,'#ownedActivityTitle':title,'#ownedActivityResult':result,'#ownedActivityInstructions':directions};
+ const editor={dataset:{},querySelector:s=>selector[s]};
+ let count=0,complete,closed=0;
+ const context={document:{getElementById:id=>id==='ownedActivityOverlay'?editor:selector['#'+id]},routeProjectTechnicalAuthority:()=>{count++;return new Promise((resolve,reject)=>{complete={resolve,reject};});},removeById:()=>closed++,showArcFeedback:()=>{},renderPracticeLibrary:()=>{}};
+ require('vm').runInNewContext(html.slice(start,end),context);
+ const first=context.saveOwnedActivity('Practice','wt');
+ assert.equal(button.disabled,true);await context.saveOwnedActivity('Practice','wt');assert.equal(count,1);
+ complete.reject(Object.assign(Error('Fictional abort'),{code:'TRANSACTION_ABORTED'}));await first;
+ assert.equal(closed,0);assert.equal(button.disabled,false);assert.match(result.textContent,/TRANSACTION_ABORTED/);
+ const retry=context.saveOwnedActivity('Practice','wt');
+ assert.equal(count,2);complete.resolve();await retry;
+ assert.equal(closed,1);assert.equal(button.disabled,false);assert(!editor.dataset.saving);
+ console.log('PASS Create ignores a concurrent tap and permits retry after abort');
+
 })().catch(e=>{console.error(e);process.exitCode=1});

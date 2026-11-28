@@ -123,5 +123,49 @@
     return next;
   }
 
-  return {VERSION:VERSION,MAX_SNAPSHOTS:MAX_SNAPSHOTS,SCENARIOS:SCENARIOS,scenario:scenario,create:create,instructorActivities:instructorActivities,activityChange:activityChange};
+
+  var ASSIGNMENTS='fictionalActivityAssignments',SCORES=[60,75,90,100];
+  function checkTest(id,state){
+    assertFictional(id,state);
+    if(scenario(id).type!=='test')throw new Error('Open a Test Scenario first.');
+  }
+  function activityAssignments(id,state,definitionId){
+    checkTest(id,state);
+    return clone((state[ASSIGNMENTS]||[]).filter(function(x){return x.definitionId===definitionId;}));
+  }
+  function changeAssignment(id,state,action,input){
+    checkTest(id,state);input=input||{};
+    var next=clone(state),rows=next[ASSIGNMENTS]||(next[ASSIGNMENTS]=[]);
+    var def=(next[ACTIVITY_KEY]||[]).find(function(x){return x.definitionId===input.definitionId&&!x.archived;});
+    if(!def)throw new Error('Reopen an active fictional Activity.');
+    if(action==='assign'){
+      var v=def.versions.at(-1),sec=(next.sections||[]).find(function(x){return x.id===input.sectionId&&x.course===def.course;});
+      var date=/^\d{4}-\d{2}-\d{2}$/.test(input.date)?new Date(input.date+'T00:00:00Z'):null;
+      if(v.versionId!==input.versionId||!sec||!date||!Number.isFinite(+date)||date.toISOString().slice(0,10)!==input.date)throw new Error('Choose a current Activity version, matching Class, and valid date.');
+      var ids=input.studentIds,roster=(next.classes||{})[def.course]||[];
+      if(!Array.isArray(ids)||ids.length===0||new Set(ids).size!==ids.length)throw new Error('Choose at least one distinct fictional Student.');
+      var students=ids.map(function(id){return roster.find(function(s){return s.id===id&&(s.enrollments||[]).some(function(e){return e.sectionId===sec.id&&e.course===sec.course&&e.year===next.academicYear&&e.semester===next.semester&&e.active!==false;});});});
+      if(students.some(function(s){return !s;}))throw new Error('Selected fictional Students must be enrolled in this Class.');
+      var added=0;
+      students.forEach(function(s){
+        var key=JSON.stringify([v.versionId,sec.id,s.id,input.date]);
+        if(rows.some(function(row){return row.key===key;}))return;
+        rows.push({key:key,definitionId:def.definitionId,title:v.titleSnapshot,version:v.versionNumber,type:def.type,sectionId:sec.id,studentId:s.id,name:s.name,date:input.date,results:[]});added++;
+      });
+      return {state:next,added:added,existing:students.length-added};
+    }
+    if(action!=='result')throw new Error('Unknown fictional Activity action.');
+    var row=rows.find(function(x){return x.definitionId===def.definitionId&&x.key===input.key;});
+    if(!row||row.results.length!==input.revision)throw new Error('This result changed. Reopen and try again.');
+    if(def.type==='Practice'){
+      if(input.level!==null||row.results.length)throw new Error('Practice may be completed once and is never scored.');
+      row.results.push({status:'Complete'});
+    }else{
+      if(!Number.isInteger(input.level)||input.level<1||input.level>4)throw new Error('Select demonstrated level 1 through 4.');
+      if(row.results.length&&row.results.at(-1).level===input.level)throw new Error('That level is already recorded.');
+      row.results.push({status:'Scored',level:input.level,points:SCORES[input.level-1]});
+    }
+    return {state:next,added:1};
+  }
+  return {activityAssignments:activityAssignments,changeAssignment:changeAssignment,VERSION:VERSION,MAX_SNAPSHOTS:MAX_SNAPSHOTS,SCENARIOS:SCENARIOS,scenario:scenario,create:create,instructorActivities:instructorActivities,activityChange:activityChange};
 }));

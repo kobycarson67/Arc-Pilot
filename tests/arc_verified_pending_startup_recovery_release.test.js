@@ -21,7 +21,7 @@ const sw=read('sw.js'),transport=read('src/arc_runtime_release_transport.js');as
 assert.match(sw,/const pending=await releaseTransport.currentPendingVerified\(\)/);assert.match(sw,/if\(pending\)return verifiedPendingDocument\(pending\)/);assert.match(sw,/script-src 'nonce-/);assert.match(sw,/frame-ancestors 'none'/);assert.match(sw,/location.replace\(reg.scope\)/);assert.match(sw,/if\(routing.error&&!routing.release\)return verifiedReleaseUnavailable\(routing.error\)/);
 console.log('PASS unique verified-pending recovery identity, unchanged application data and closure policy, guarded recovery response');
 
-const candidateRead=f=>fs.readFileSync(f,'utf8'), candidateBuild=build(candidateRead('app-build.js'));
+const candidateRead=f=>cp.execFileSync('git',['show','6612579647628b0aaf92e11bc807b7159732bd8b'+':'+f],{encoding:'utf8'}), candidateBuild=build(candidateRead('app-build.js'));
 assert.equal(candidateBuild.releasePredecessorId,'arc-release-sha256:f82a279696d07a6f08c074af73304be5211a1bcdbb1791a4e440ca5c97477a63');
 assert.equal(candidateBuild.build,after.build+'-scenario-quarter-boundaries-1');
 assert.equal(candidateBuild.shell,after.shell+'-scenario-quarter-boundaries-1');
@@ -36,3 +36,16 @@ assert.equal(candidateWorker.split('\n')[0].split(nextQuery).length-1,5);
 assert.equal(candidateWorker.replaceAll(nextQuery,nextQuery.replace('-scenario-quarter-boundaries-1','')),sw,'Worker changes only exact import revision pins');
 assert.equal(candidateRead('src/arc_runtime_release_transport.js'),transport,'Mature transport source stays exact');
 console.log('PASS preserved historical Activity audit and exact current recovery boundaries');
+const currentRead=f=>fs.readFileSync(f,'utf8'),currentBuild=build(currentRead('app-build.js')),currentSuffix='-fictional-activity-results-1';
+assert.equal(currentBuild.build,candidateBuild.build+currentSuffix);
+assert.equal(currentBuild.shell,candidateBuild.shell+currentSuffix);
+assert.equal(currentBuild.releasePredecessorId,'arc-release-sha256:b543f007626a26cb952aabd2a33bd41c5a6f35acbdc23fd11c5fb96a0766597d');
+assert.equal(currentBuild.releaseEvidenceEndpoint,candidateBuild.releaseEvidenceEndpoint);
+assert.equal(currentBuild.releaseReviewerAuthority,candidateBuild.releaseReviewerAuthority);
+const currentContract=JSON.parse(currentRead(f));
+assert.equal(currentContract.buildIdentity,currentBuild.build);
+assert.deepEqual({...currentContract,buildIdentity:candidateContract.buildIdentity},candidateContract);
+assert.equal(currentRead('sw.js').split('\n')[0].split(nextQuery+currentSuffix).length-1,5);
+assert.equal(currentRead('sw.js').replaceAll(nextQuery+currentSuffix,nextQuery),candidateWorker);
+assert.equal(currentRead('src/arc_runtime_release_transport.js'),transport);
+console.log('PASS archived exact Scenario/Gradebook and verified fictional results update boundaries');

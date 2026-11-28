@@ -55,5 +55,31 @@ await test('an unposted latest correction can be handed off with current source 
  f.put(S.assessmentResults,'obsolete',make('obsolete',null));f.put(S.assessmentResults,'latest',make('latest','obsolete'));
  let result=await f.adapter.runIsolated('post-approved-source',{...base,assessmentResultId:'latest'});assert.equal(result.revision.assessmentResultId,'latest');
 });
+await test('live low-level post-result cannot bypass source date and quarter, while isolated historical fixtures remain explicit',async()=>{
+ const f=fixture(),live=Adapter.create({authorityState:'V8_AUTHORITATIVE',databaseName:Adapter.productionDatabaseName,storage:f.storage,projection:Projection,gradebook:f.repo,activationGate:{},verifyActivationGate:()=>true});
+ const make=(id,day)=>({assessmentResultId:id,studentId:'s1',enrollmentId:'e1',sourceType:'CompetencyResolution',competencyId:id,sourceId:id,sourceSchoolDate:day,sourceSectionId:'sec1',category:'Skills & Competency',pointsEarned:90,pointsPossible:100,percentage:90,lifecycle:'finalized'});
+ f.put(S.gradingPeriods,'q2',{gradingPeriodId:'q2',semesterId:'sem1',startDate:'2026-10-16',endDate:'2026-12-11'});
+ f.put(S.assessmentResults,'unknown',make('unknown',null));f.put(S.assessmentResults,'late',make('late','2026-10-05'));f.put(S.assessmentResults,'current',make('current','2026-10-20'));
+ const q2={...base,schoolDate:'2026-10-24',gradingPeriodId:'q2'};
+ await assert.rejects(live.runV8('post-result',{...q2,assessmentResultId:'unknown'}),{code:'GRADE_SOURCE_DATE_REQUIRED'});
+ await assert.rejects(live.runV8('post-result',{...q2,assessmentResultId:'late'}),{code:'GRADE_SOURCE_PERIOD_MISMATCH'});
+ assert.equal((await f.storage.query(S.gradebookEntries)).length,0);
+ assert.equal((await live.runV8('post-result',{...q2,assessmentResultId:'current'})).entry.gradingPeriodId,'q2');
+ assert.equal((await f.adapter.runIsolated('post-result',{...base,assessmentResultId:'unknown'})).entry.gradingPeriodId,'q1');
+});
+await test('approved or explicitly closed quarter refuses owner correction and posting without modifying snapshots or revisions',async()=>{
+ const f=fixture(),make=(id,parent=null)=>({assessmentResultId:id,supersedesAssessmentResultId:parent,studentId:'s1',enrollmentId:'e1',sourceType:'ActivityAttempt',sourceId:id,studentActivityId:parent?'sa-first':'sa-'+id,category:'Technical Knowledge',pointsEarned:8,pointsPossible:10,percentage:80,lifecycle:'finalized'});
+ f.put(S.assessmentResults,'first',make('first'));f.put(S.assessmentResults,'fix',make('fix','first'));f.put(S.assessmentResults,'another',make('another'));
+ const original=await f.adapter.runIsolated('post-result',{...base,assessmentResultId:'first'}),policy=await f.adapter.runIsolated('policy-create',{courseIds:['wt']});
+ const calc=await f.adapter.runIsolated('calculate',{...base,gradebookPolicyVersionId:policy.gradebookPolicyVersionId});const snapshot=await f.adapter.runIsolated('quarter-snapshot',{...base,gradebookPolicyVersionId:policy.gradebookPolicyVersionId,authoritativeGradebookEntryRevisionIds:calc.authoritativeGradebookEntryRevisionIds,explicitInstructorApproval:true,schoolSynchronizationState:'Synchronized',expectedChainRevision:0});
+ const correction={gradebookEntryId:original.entry.gradebookEntryId,assessmentResultId:'fix',expectedEntryRevision:1,reason:'Instructor Correction'};
+ await assert.rejects(f.repo.acceptAssessmentResult(correction),{code:'GRADE_PERIOD_APPROVED'});
+ await assert.rejects(f.adapter.runIsolated('accept-correction',{...base,...correction}),{code:'GRADE_PERIOD_APPROVED'});
+ await assert.rejects(f.adapter.runIsolated('post-result',{...base,assessmentResultId:'another'}),{code:'GRADE_PERIOD_APPROVED'});
+ assert.deepEqual(await f.storage.query(S.quarterSnapshots),[snapshot]);
+ f.put(S.gradingPeriods,'q1',{...await f.storage.read(S.gradingPeriods,'q1'),lifecycle:'closed'});
+ await assert.rejects(f.repo.acceptAssessmentResult(correction),{code:'GRADE_PERIOD_CLOSED'});
+ assert.deepEqual(await f.storage.query(S.gradebookEntries),[original.entry]);assert.deepEqual(await f.storage.query(S.gradebookRevisions),[original.revision]);
+});
 if(!process.exitCode)console.log(`\n${pass}/${total} ARC Stage 14 P9 Gradebook authority adapter tests passed.`);
 })();

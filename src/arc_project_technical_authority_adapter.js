@@ -47,7 +47,7 @@
     async function saveTechnicalScore(input,gradebookAdapter){
       if(state!==ISOLATED&&state!==AUTHORITATIVE)fail('V8_AUTHORITY_BLOCKED','Technical scoring requires v8 authority.');
       if(!gradebookAdapter||typeof gradebookAdapter.withStorage!=='function')fail('BATCH_B_AUTHORITY_REQUIRED','Protected Gradebook authority is required for Technical scoring.');
-      var S=Storage.STORES,stores=['courses','schoolYears','semesters','gradingPeriods','sections','students','enrollments','scheduleAssignments','infrastructure','studentActivities','activityAttempts','activityDefinitions','activityVersions','supplementalSessions','activityAssessmentFinalizations','assessmentResults','gradebookEntries','gradebookRevisions'].map(function(k){return S[k];});
+      var S=Storage.STORES,stores=['courses','schoolYears','semesters','gradingPeriods','sections','students','enrollments','scheduleAssignments','infrastructure','studentActivities','activityAttempts','activityDefinitions','activityVersions','supplementalSessions','activityAssessmentFinalizations','assessmentResults','gradebookEntries','gradebookRevisions','quarterSnapshots'].map(function(k){return S[k];});
       return storage.transaction(stores,async function(tx){
         var bound={read:tx.get,query:tx.query,add:tx.add,put:tx.put,generateId:function(){return storage.generateId();},transaction:function(names,fn){
           (Array.isArray(names)?names:[names]).forEach(function(name){if(stores.indexOf(name)<0)fail('TRANSACTION_SCOPE_REQUIRED','Owner requested a store outside the Technical score transaction.');});return fn(tx);

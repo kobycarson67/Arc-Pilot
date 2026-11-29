@@ -1169,7 +1169,7 @@ function gradeSnapshot(s) { let sv = currentScopedCompetencyValues(s), skill = s
     parts.push({ key: "work", label: "Workplace & Shop Practices", value: work, weight: .10 }); let den = parts.reduce((a, b) => a + b.weight, 0), total = den ? parts.reduce((a, b) => a + b.value * b.weight, 0) / den : null; parts.forEach(x => { x.effectiveWeight = den ? x.weight / den : null; x.contribution = den ? x.value * x.weight / den : null; }); return { skill, project, tech, work, total, den, parts }; }
 function switchCourse(v) { if (academicAuthorityMode === "V8_AUTHORITATIVE") state.instructionalLibraryCoursePreference = v; else state.course = v; save(); renderRoster(); }
 let navCurrentView = null, navHistory = [], navSuppressHistory = false;
-let navRenderRevision = 0, classSwitchRevision = 0;
+let classSwitchRevision = 0;
 function courseLabel(course) { return course === "wt" ? "Welding Technology" : course === "awt" ? "Advanced Welding Technology" : "No Current Class"; }
 function studentProfileEnrollmentContext(student) {
     let active = ((student && student.enrollments) || []).filter(enrollment => enrollment && enrollment.active), enrollment = active.find(row => row.sectionId === state.activeSectionId) || active[0] || null;
@@ -1225,7 +1225,7 @@ function updateArcShellIdentity() {
 }
 function updateArcActiveRoute() { let route = navCurrentView === "students-directory" ? "roster" : navCurrentView; document.querySelectorAll("[data-arc-route]").forEach(button => button.classList.toggle("is-active", button.getAttribute("data-arc-route") === route)); }
 function initializeArcShell() { let nav = document.getElementById("arcPrimaryNavigation"); if (nav) nav.innerHTML = arcSidebarHtml(); let quickIcon = document.querySelector(".arc-quick-add .arc-nav-icon"); if (quickIcon) quickIcon.innerHTML = ArcIcons.svg("add"); if (arcShellCollapsedPreference()) document.body.classList.add("arc-sidebar-collapsed"); updateArcShellIdentity(); syncArcSidebarControls(); }
-function navMark(view, label, options = {}) { navRenderRevision++; if (!options.preserveTransientUi) clearTransientUi({ preserveNavigation: true }); if (navCurrentView !== view) {
+function navMark(view, label, options = {}) { if (!options.preserveTransientUi) clearTransientUi({ preserveNavigation: true }); navMark.revision = (navMark.revision || 0) + 1; if (navCurrentView !== view) {
     if (navCurrentView && !navSuppressHistory)
         navHistory.push(navCurrentView);
     navCurrentView = view;
@@ -1374,14 +1374,14 @@ function navBack() { if (document.getElementById("inventoryOverlay")) { closeInv
     navRender(prev); }
 async function navSwitchClass(id) { closeClassMenu(); if (!id)
     return;
-    const fromView = navCurrentView, startRevision = navRenderRevision, request = ++classSwitchRevision;
+    const fromView = navCurrentView, startRevision = navMark.revision || 0, request = ++classSwitchRevision;
     const startingModal = document.querySelector(".modal.show");
     state.activeSectionId = id;
     let sec = activeSection();
     if (sec) state.course = sec.course;
     save();
     if(batchBAuthorityActive()) await refreshBatchBProjection();
-    if (request !== classSwitchRevision || startRevision !== navRenderRevision ||
+    if (request !== classSwitchRevision || startRevision !== (navMark.revision || 0) ||
         state.activeSectionId !== id || navCurrentView !== fromView ||
         document.querySelector(".modal.show") !== startingModal) return;
     if (fromView === "forecast" && sec) renderClassForecast();

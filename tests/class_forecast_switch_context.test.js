@@ -5,7 +5,7 @@ const navMark=html.slice(html.indexOf('function navMark('),html.indexOf('functio
 (async()=>{
  const renders=[],pending=[];
  let modal=null;
- const box={state:{activeSectionId:'a',course:'wt'},navCurrentView:'forecast',navRenderRevision:0,classSwitchRevision:0,navHistory:[],navSuppressHistory:false,updateNavigationBar:()=>{},persistNavigationContext:()=>{},clearTransientUi:()=>{},document:{querySelector:s=>s==='.modal.show'?modal:null},closeClassMenu:()=>{},save:()=>{},activeSection:()=>({course:'awt'}),batchBAuthorityActive:()=>true,
+ const box={state:{activeSectionId:'a',course:'wt'},navCurrentView:'forecast',classSwitchRevision:0,navHistory:[],navSuppressHistory:false,updateNavigationBar:()=>{},persistNavigationContext:()=>{},clearTransientUi:()=>{},document:{querySelector:s=>s==='.modal.show'?modal:null},closeClassMenu:()=>{},save:()=>{},activeSection:()=>({course:'awt'}),batchBAuthorityActive:()=>true,
  refreshBatchBProjection:()=>new Promise(resolve=>pending.push(resolve)),renderClassForecast:()=>renders.push(['forecast',box.state.activeSectionId]),renderRoster:()=>renders.push(['roster',box.state.activeSectionId])};
  vm.runInNewContext(source+navMark,box);
  async function release(i,promise){pending[i]();await promise;}

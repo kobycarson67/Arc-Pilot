@@ -133,7 +133,7 @@ assert.equal(classroomRead('sw.js').replaceAll(attendanceQuery+classroomSuffix,a
 for (const source of ['src/arc_runtime_release_transport.js','src/arc_update_release_distribution.js','src/arc_attendance_authority_adapter.js','src/arc_v8_storage.js']) assert.equal(classroomRead(source),attendanceRead(source),source);
 console.log('PASS classroom-day candidate update identity and unchanged transport/storage contracts');
 
-const reportRead=f=>fs.readFileSync(f,'utf8'),reportBuild=build(reportRead('app-build.js')),reportSuffix='-attendance-report-corrections-1';
+const reportRead=f=>cp.execFileSync('git',['show','f75f71f149c1ae77df711c86ae8166c6ce4a7a3b'+':'+f],{encoding:'utf8'}),reportBuild=build(reportRead('app-build.js')),reportSuffix='-attendance-report-corrections-1';
 assert.equal(reportBuild.build,classroomBuild.build+reportSuffix);
 assert.equal(reportBuild.shell,classroomBuild.shell+reportSuffix);
 assert.equal(reportBuild.currentBuildLabel,'attendance-report-corrections-1');
@@ -148,3 +148,19 @@ assert.equal(reportRead('sw.js').split('\n')[0].split(classroomQuery+reportSuffi
 assert.equal(reportRead('sw.js').replaceAll(classroomQuery+reportSuffix,classroomQuery),classroomRead('sw.js'));
 for (const source of ['src/arc_runtime_release_transport.js','src/arc_update_release_distribution.js','src/arc_attendance_authority_adapter.js','src/arc_v8_storage.js']) assert.equal(reportRead(source),classroomRead(source),source);
 console.log('PASS attendance report candidate identity and unchanged transport/storage contracts');
+
+const visitorRead=f=>fs.readFileSync(f,'utf8'),visitorBuild=build(visitorRead('app-build.js')),visitorSuffix='-prior-shop-visit-review-1';
+assert.equal(visitorBuild.build,reportBuild.build+visitorSuffix);
+assert.equal(visitorBuild.shell,reportBuild.shell+visitorSuffix);
+assert.equal(visitorBuild.currentBuildLabel,'prior-shop-visit-review-1');
+assert.equal(visitorBuild.releasePredecessorId,'arc-release-sha256:e318daf12aed977bff452c38e1564759aa35d573ee5be730c8a151d15ed39042');
+assert.equal(visitorBuild.releaseEvidenceEndpoint,reportBuild.releaseEvidenceEndpoint);
+assert.equal(visitorBuild.releaseReviewerAuthority,reportBuild.releaseReviewerAuthority);
+const visitorContract=JSON.parse(visitorRead(f));
+assert.equal(visitorContract.buildIdentity,visitorBuild.build);
+assert.deepEqual({...visitorContract,buildIdentity:reportContract.buildIdentity},reportContract);
+const reportQuery=classroomQuery+reportSuffix;
+assert.equal(visitorRead('sw.js').split('\n')[0].split(reportQuery+visitorSuffix).length-1,5);
+assert.equal(visitorRead('sw.js').replaceAll(reportQuery+visitorSuffix,reportQuery),reportRead('sw.js'));
+for(const source of ['src/arc_runtime_release_transport.js','src/arc_update_release_distribution.js','src/arc_v8_storage.js'])assert.equal(visitorRead(source),reportRead(source),source);
+console.log('PASS prior shop visitor candidate identity and unchanged transport/storage schemas');

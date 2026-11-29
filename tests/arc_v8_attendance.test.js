@@ -58,5 +58,21 @@ await test('Attendance-linked Exempt and Zero respect approved and closed Gradeb
   await assert.rejects(f.repo.confirmAttendanceGradeDecision(input),{code:'GRADE_PERIOD_CLOSED'});assert.equal(await snap(),before);
  }
 });
+await test('report heads retain separate same-date periods and sessions without counting superseded or voided revisions',()=>{
+ const base={studentId:'student',enrollmentId:'enrollment',sectionId:'period-one',scheduledSessionId:'session-one',schoolDate:'2026-11-24',status:'Present',lifecycle:'active',chainRevision:1};
+ const original={...base,attendanceRecordId:'old'};
+ const correction={...base,attendanceRecordId:'new',supersedesAttendanceRecordId:'old',chainRevision:2,status:'Excused Absence'};
+ const otherPeriod={...base,attendanceRecordId:'other-period',sectionId:'period-two'};
+ const otherSession={...base,attendanceRecordId:'other-session',scheduledSessionId:'session-two'};
+ const otherEnrollment={...base,attendanceRecordId:'other-enrollment',enrollmentId:'enrollment-two'};
+ const voidBase={...base,attendanceRecordId:'void-parent',schoolDate:'2026-11-25'};
+ const voidHead={...voidBase,attendanceRecordId:'void-head',supersedesAttendanceRecordId:'void-parent',lifecycle:'voided',chainRevision:2};
+ const rows=[otherSession,original,voidHead,otherPeriod,correction,otherEnrollment,voidBase], before=JSON.stringify(rows);
+ const current=Attendance.currentAttendanceRecords(rows);
+ assert.deepEqual(current.map(x=>x.attendanceRecordId).sort(),['new','other-enrollment','other-period','other-session']);
+ assert.equal(current.find(x=>x.attendanceRecordId==='new').status,'Excused Absence');
+ assert.equal(JSON.stringify(rows),before);
+});
+
 if(!process.exitCode)console.log(`\n${pass}/${total} ARC v8 Attendance & Supplemental tests passed (54 required behaviors covered).`);
 })();

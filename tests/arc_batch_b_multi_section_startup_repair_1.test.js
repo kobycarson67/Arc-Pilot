@@ -6,8 +6,8 @@ const source=html.slice(start,end)+'\nthis.batchBContext=batchBContext;';
 let pass=0,total=0;
 function test(name,fn){total++;try{fn();pass++;console.log('PASS',name)}catch(error){console.error('FAIL',name,error);process.exitCode=1}}
 function context(students,selectedSectionId,scopeForStudent){
-  const owner={scopeForStudent};
-  const sandbox={batchBAuthorityActive:()=>true,batchBAuthorityRuntime:{gradingPeriodId:'gp2',gradebookPolicyVersionId:'policy',gradingPeriod:{startDate:'2026-10-20'}},batchAAuthorityRuntime:{projectionCache:{get:()=>owner}},activeSection:()=>selectedSectionId?{id:selectedSectionId}:null,allStudents:()=>students,dateKey:()=> '2026-11-11'};
+  const owner={scopeForStudent,selectedSection:selectedSectionId?{sectionId:selectedSectionId}:null};
+  const sandbox={batchBAuthorityActive:()=>true,batchBAuthorityRuntime:{gradingPeriodId:'gp2',gradebookPolicyVersionId:'policy',gradingPeriod:{startDate:'2026-10-20'}},academicConsumerProjection:day=>{assert.equal(day,"2026-11-11");return owner;},batchAAuthorityRuntime:{projectionCache:{get:()=>{throw Error("A historical Batch A screen must not select today\u0027s Batch B scopes");}}},allStudents:()=>students,dateKey:()=> '2026-11-11'};
   vm.runInNewContext(source,sandbox);
   return JSON.parse(JSON.stringify(sandbox.batchBContext()));
 }

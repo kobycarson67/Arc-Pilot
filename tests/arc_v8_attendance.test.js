@@ -23,6 +23,10 @@ await test('Known bell expires a pass across sections without inventing a return
  await assert.rejects(repo.createPassEvent(other),e=>e.code==='ACTIVE_PASS_EXISTS');
  const two=await repo.createPassEvent({...other,leftAt:endAt});assert.equal(two.context.sectionEndAt,null);
  await assert.rejects(repo.createPassEvent({...other,leftAt:'2026-10-05T17:00:00Z'}),e=>e.code==='ACTIVE_PASS_EXISTS');
+ const local=(day,h)=>new Date(2026,9,day,h).toISOString();
+ const unknownAt=asOf=>repo.attendancePassProjection({studentId:'s1',enrollmentId:'e-awt',asOf});
+ assert.equal((await unknownAt(local(5,23))).activePasses.length,1);
+ assert.equal((await unknownAt(local(6,0))).activePasses.length,0);
  const three=await repo.createPassEvent({...base,schoolDate:'2026-10-06',leftAt:'2026-10-06T10:00:00Z'});
  assert.equal(three.schoolDate,'2026-10-06');
  assert.deepEqual(await f.storage.read(f.S.passEvents,one.passEventId),one);

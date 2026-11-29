@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
-const html=fs.readFileSync('index.html','utf8'),a=html.indexOf('async function recordNoWorkCompletedForStudent('),b=html.indexOf('function recalcWeeklyWorkplace(',a);
+const html=fs.readFileSync('index.html','utf8'),a=html.indexOf('const workplaceMutationClaims = new Set();'),b=html.indexOf('function recalcWeeklyWorkplace(',a);
 assert.ok(a>=0&&b>a);
 function fixture(status,confirmed,attendance=[]) {
   const calls=[],notices=[],draws=[],prompts=[];
@@ -7,7 +7,7 @@ function fixture(status,confirmed,attendance=[]) {
   const scope={id:'scope'};
   const ctx={students:()=>[{id:'fictional',name:'Fictional'}],activeSection:()=>scope,workplaceDayKey:()=>'mon',dateKey:()=>'2026-11-23',
     navCurrentView:'workplace',navMark:{revision:1},batchBAuthorityActive:()=>true,simulationScenarioAuthorityActive:()=>false,
-    batchAAuthorityActive:()=>true,batchAAuthorityRuntime:{projectionCache:{get:()=>({snapshot:{attendance}})}},attendanceStatus:()=>status,confirm:text=>{prompts.push(text);return confirmed},alert:x=>notices.push(x),showArcFeedback:()=>{},
+    simulationActive:()=>null,batchAAuthorityActive:()=>true,batchAAuthorityRuntime:{projectionCache:{get:()=>({snapshot:{attendance}})}},attendanceStatus:()=>status,confirm:text=>{prompts.push(text);return confirmed},alert:x=>notices.push(x),showArcFeedback:()=>{},
     document:{getElementById:()=>null},renderWholeClassWorkplace:()=>draws.push('workplace'),
     p8RouteAuthority:(action,payload)=>{calls.push({action,payload});return new Promise(ok=>release=ok)}};
   vm.runInNewContext(html.slice(a,b),ctx);
@@ -29,6 +29,14 @@ test('cancel, excluded attendance, and leaving the workspace cannot create an in
   assert.equal(f.calls.length,1);assert.deepEqual(f.draws,[]);
 });
 
+test('a pending No Work Completed suppresses repeat confirmation and write',async()=>{
+  const f=fixture('present',true),pending=f.submit();
+  await f.submit();
+  assert.equal(f.prompts.length,1);
+  assert.equal(f.calls.length,1);
+  f.resolve();await pending;
+  const retry=f.submit();assert.equal(f.prompts.length,2);f.resolve();await retry;
+});
 test('unrecorded attendance must be made explicit in the same confirmation',async()=>{
   const missing=fixture('present',false);await missing.submit();
   assert.match(missing.prompts[0],/Attendance has not been recorded.*confirm this student was present/);

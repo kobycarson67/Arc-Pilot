@@ -3708,7 +3708,17 @@ function ensureWorkDay(s, day) { let w = ensureWorkplaceData(s); if (!w.days[day
     w.days[day] = { status: "present", deductions: [] }; return w.days[day]; }
 function dayWorkplaceScore(d) { if (!d || d.status !== "present")
     return null; if(d.noWorkCompleted)return 0; let lost = (d.deductions || []).reduce((a, b) => a + b.points, 0); return Math.max(0, 10 - lost); }
-async function recordNoWorkCompletedForStudent(studentId){let s=students().find(x=>x.id===studentId),sec=activeSection(),day=workplaceDayKey();if(!s||!sec)return;const useV8=batchBAuthorityActive()&&!simulationScenarioAuthorityActive(),schoolDate=dateKey(),revision=navMark.revision;if(useV8&&!["present","tardy","left_early"].includes(attendanceStatus(studentId,sec.id,schoolDate))){alert("No Work Completed only applies to students who were present for work.");return;}const recordedAttendance=useV8 && batchAAuthorityActive() && batchAAuthorityRuntime.projectionCache.get().snapshot.attendance.some(row => row.studentId===studentId && row.sectionId===sec.id && row.schoolDate===schoolDate && row.lifecycle!=="voided");const attendanceNote=useV8&&!recordedAttendance?"\n\nAttendance has not been recorded for this class and date. Continue only if you confirm this student was present for work.":"";if(!confirm(`Record No Work Completed (0/10) for ${s.name}?\n\nThis is an explicit instructor action and will not be inferred from attendance.${attendanceNote}`))return;try{if(useV8){await p8RouteAuthority("workplace-no-work",{studentId,sectionId:sec.id,schoolDate,instructorConfirmed:true,reason:"Instructor explicitly recorded No Work Completed",status:"Present"});showArcFeedback("No Work Completed recorded",`${s.name} received an instructor-confirmed 0/10 for this section and date.`);if(navCurrentView==="workplace"&&navMark.revision===revision&&activeSection()&&activeSection().id===sec.id&&dateKey()===schoolDate&&!document.getElementById("workOverlay"))return renderWholeClassWorkplace();return;}let d=ensureWorkDay(s,day);if(d.status!=="present")throw new Error("Workplace is nonapplicable for this attendance status.");if(d.noWorkCompleted)throw new Error("No Work Completed is already recorded for this date.");let before=dayWorkplaceScore(d);d.noWorkCompleted={recordedAt:new Date().toISOString(),recordedBy:"Instructor",reason:"Instructor explicitly recorded No Work Completed"};recalcWeeklyWorkplace(s);let previous=current;current=s;logEvent("workplace","no_work_completed","No Work Completed",before,0,"Explicit instructor action; not inferred from Attendance.");current=previous;save();showArcFeedback("No Work Completed recorded",`${s.name} received an instructor-confirmed 0/10.`);renderWholeClassWorkplace();}catch(error){alert((error.code?error.code+": ":"")+(error.message||String(error)));}}
+const workplaceMutationClaims = new Set();
+function claimWorkplaceMutation(studentId, schoolDate) {
+    const scenario=simulationActive(),key=JSON.stringify([scenario?scenario.scenarioId:null,studentId,schoolDate]);
+    if (workplaceMutationClaims.has(key)) {
+        showArcFeedback("Still saving Workplace", "Wait for the current change before updating this student again.");
+        return null;
+    }
+    workplaceMutationClaims.add(key);
+    return () => workplaceMutationClaims.delete(key);
+}
+async function recordNoWorkCompletedForStudent(studentId){let s=students().find(x=>x.id===studentId),sec=activeSection(),day=workplaceDayKey();if(!s||!sec)return;const useV8=batchBAuthorityActive()&&!simulationScenarioAuthorityActive(),schoolDate=dateKey(),revision=navMark.revision;const release=claimWorkplaceMutation(studentId,schoolDate);if(!release)return;try{if(useV8&&!["present","tardy","left_early"].includes(attendanceStatus(studentId,sec.id,schoolDate))){alert("No Work Completed only applies to students who were present for work.");return;}const recordedAttendance=useV8 && batchAAuthorityActive() && batchAAuthorityRuntime.projectionCache.get().snapshot.attendance.some(row => row.studentId===studentId && row.sectionId===sec.id && row.schoolDate===schoolDate && row.lifecycle!=="voided");const attendanceNote=useV8&&!recordedAttendance?"\n\nAttendance has not been recorded for this class and date. Continue only if you confirm this student was present for work.":"";if(!confirm(`Record No Work Completed (0/10) for ${s.name}?\n\nThis is an explicit instructor action and will not be inferred from attendance.${attendanceNote}`))return;if(useV8){await p8RouteAuthority("workplace-no-work",{studentId,sectionId:sec.id,schoolDate,instructorConfirmed:true,reason:"Instructor explicitly recorded No Work Completed",status:"Present"});showArcFeedback("No Work Completed recorded",`${s.name} received an instructor-confirmed 0/10 for this section and date.`);if(navCurrentView==="workplace"&&navMark.revision===revision&&activeSection()&&activeSection().id===sec.id&&dateKey()===schoolDate&&!document.getElementById("workOverlay"))return renderWholeClassWorkplace();return;}let d=ensureWorkDay(s,day);if(d.status!=="present")throw new Error("Workplace is nonapplicable for this attendance status.");if(d.noWorkCompleted)throw new Error("No Work Completed is already recorded for this date.");let before=dayWorkplaceScore(d);d.noWorkCompleted={recordedAt:new Date().toISOString(),recordedBy:"Instructor",reason:"Instructor explicitly recorded No Work Completed"};recalcWeeklyWorkplace(s);let previous=current;current=s;logEvent("workplace","no_work_completed","No Work Completed",before,0,"Explicit instructor action; not inferred from Attendance.");current=previous;save();showArcFeedback("No Work Completed recorded",`${s.name} received an instructor-confirmed 0/10.`);renderWholeClassWorkplace();}catch(error){alert((error.code?error.code+": ":"")+(error.message||String(error)));}finally{release();}}
 function recalcWeeklyWorkplace(s) { let w = ensureWorkplaceData(s), eligible = Object.values(w.days).filter(d => d.status === "present"); if (!eligible.length) {
     w.weeklyPercent = null;
     return null;
@@ -5077,13 +5087,19 @@ function closeWorkOverlay() { let o = document.getElementById("workOverlay"); if
 async function runWholeClassWorkplaceUpdate(studentId, perform) {
     const overlay = document.getElementById("workOverlay"), section = activeSection(), revision = navMark.revision, schoolDate = dateKey();
     if (!overlay || !section || navCurrentView !== "workplace" || !students().some(s => s.id === studentId)) return;
-    const result = await perform();
-    const active = activeSection();
-    if (navCurrentView === "workplace" && navMark.revision === revision && document.getElementById("workOverlay") === overlay && active && active.id === section.id && dateKey() === schoolDate && students().some(s => s.id === studentId)) {
-        closeWorkOverlay();
-        openWholeClassDeduction(studentId);
+    const release = claimWorkplaceMutation(studentId, schoolDate);
+    if (!release) return;
+    try {
+        const result = await perform();
+        const active = activeSection();
+        if (navCurrentView === "workplace" && navMark.revision === revision && document.getElementById("workOverlay") === overlay && active && active.id === section.id && dateKey() === schoolDate && students().some(s => s.id === studentId)) {
+            closeWorkOverlay();
+            openWholeClassDeduction(studentId);
+        }
+        return result;
+    } finally {
+        release();
     }
-    return result;
 }
 function quickDeduction(sid, id) { return runWholeClassWorkplaceUpdate(sid, () => addWorkplaceDeduction(sid, id)); }
 function quickStatus(sid, status) { return runWholeClassWorkplaceUpdate(sid, () => setWorkplaceDayStatus(sid, status)); }

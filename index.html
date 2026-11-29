@@ -587,10 +587,11 @@ async function routeAttendanceAuthority(action, payload, legacyMutation) { if (t
     const classPass = (action === "pass-start" || action === "pass-return") && navCurrentView === "attendance-class";
     const revision = classPass ? navMark.revision || 0 : null, sectionId = classPass ? state.activeSectionId : null;
     const renderedDate = classPass ? displayedClassAttendanceDate() : null;
+    const startingModal = classPass ? document.querySelector(".modal.show") : null;
     const result = await attendanceAuthorityAdapter.runV8(action, payload);
     if (classPass) rerenderAuthoritativeMutation(() => {
         if (navCurrentView === "attendance-class" && state.activeSectionId === sectionId &&
-            (navMark.revision || 0) === revision && displayedClassAttendanceDate() === renderedDate) renderAttendanceEntry(renderedDate || dateKey());
+            (navMark.revision || 0) === revision && displayedClassAttendanceDate() === renderedDate && document.querySelector(".modal.show") === startingModal) renderAttendanceEntry(renderedDate || dateKey());
     });
     else if (classStatus) rerenderAuthoritativeMutation(() => {});
     else rerenderAuthoritativeMutation();

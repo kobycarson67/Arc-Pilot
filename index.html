@@ -5074,8 +5074,19 @@ function openWholeClassDeduction(studentId) { let s = students().find(x => x.id 
     closeWorkOverlay(); }; document.body.appendChild(o); }
 function closeWorkOverlay() { let o = document.getElementById("workOverlay"); if (o)
     o.remove(); renderWholeClassWorkplace(); }
-async function quickDeduction(sid, id) { await addWorkplaceDeduction(sid, id); closeWorkOverlay(); openWholeClassDeduction(sid); }
-async function quickStatus(sid, status) { await setWorkplaceDayStatus(sid, status); closeWorkOverlay(); openWholeClassDeduction(sid); }
+async function runWholeClassWorkplaceUpdate(studentId, perform) {
+    const overlay = document.getElementById("workOverlay"), section = activeSection(), revision = navMark.revision, schoolDate = dateKey();
+    if (!overlay || !section || navCurrentView !== "workplace" || !students().some(s => s.id === studentId)) return;
+    const result = await perform();
+    const active = activeSection();
+    if (navCurrentView === "workplace" && navMark.revision === revision && document.getElementById("workOverlay") === overlay && active && active.id === section.id && dateKey() === schoolDate && students().some(s => s.id === studentId)) {
+        closeWorkOverlay();
+        openWholeClassDeduction(studentId);
+    }
+    return result;
+}
+function quickDeduction(sid, id) { return runWholeClassWorkplaceUpdate(sid, () => addWorkplaceDeduction(sid, id)); }
+function quickStatus(sid, status) { return runWholeClassWorkplaceUpdate(sid, () => setWorkplaceDayStatus(sid, status)); }
 function renderOpenShopAll() {
     if (!activeSection()) return;
     navMark("openshop", navViewLabel("openshop"));

@@ -81,7 +81,7 @@ assert.equal(pacingRead('src/arc_runtime_release_transport.js'),transport);
 assert.equal(pacingRead('src/class_forecast.js'),repairRead('src/class_forecast.js'));
 console.log('PASS exact archived scenario cues and pacing update boundaries');
 
-const menuRead=f=>fs.readFileSync(f,'utf8'),menuBuild=build(menuRead('app-build.js')),menuSuffix='-classroom-menu-cleanup-1';
+const menuRead=f=>cp.execFileSync('git',['show','18a34d8c3a705768d365c947299df114096dec82'+':'+f],{encoding:'utf8'}),menuBuild=build(menuRead('app-build.js')),menuSuffix='-classroom-menu-cleanup-1';
 assert.equal(menuBuild.build,pacingBuild.build+menuSuffix);
 assert.equal(menuBuild.shell,pacingBuild.shell+menuSuffix);
 assert.equal(menuBuild.currentBuildLabel,'classroom-menu-cleanup-1');
@@ -97,3 +97,21 @@ assert.equal(menuRead('sw.js').replaceAll(pacingQuery+menuSuffix,pacingQuery),pa
 assert.equal(menuRead('src/arc_runtime_release_transport.js'),transport);
 assert.equal(menuRead('src/class_forecast.js'),pacingRead('src/class_forecast.js'));
 console.log('PASS exact archived pacing and classroom menu update boundaries');
+
+const attendanceRead=f=>fs.readFileSync(f,'utf8'),attendanceBuild=build(attendanceRead('app-build.js')),attendanceSuffix='-attendance-workspace-continuity-1';
+assert.equal(attendanceBuild.build,menuBuild.build+attendanceSuffix);
+assert.equal(attendanceBuild.shell,menuBuild.shell+attendanceSuffix);
+assert.equal(attendanceBuild.currentBuildLabel,'attendance-workspace-continuity-1');
+assert.equal(attendanceBuild.releasePredecessorId,'arc-release-sha256:346029855db46ed1830412fece203773cb189b0adc5a4f4621e80e29ef78fe65');
+assert.equal(attendanceBuild.releaseEvidenceEndpoint,menuBuild.releaseEvidenceEndpoint);
+assert.equal(attendanceBuild.releaseReviewerAuthority,menuBuild.releaseReviewerAuthority);
+const attendanceContract=JSON.parse(attendanceRead(f));
+assert.equal(attendanceContract.buildIdentity,attendanceBuild.build);
+assert.deepEqual({...attendanceContract,buildIdentity:menuContract.buildIdentity},menuContract);
+const menuQuery=pacingQuery+menuSuffix;
+assert.equal(attendanceRead('sw.js').split('\n')[0].split(menuQuery+attendanceSuffix).length-1,5);
+assert.equal(attendanceRead('sw.js').replaceAll(menuQuery+attendanceSuffix,menuQuery),menuRead('sw.js'));
+assert.equal(attendanceRead('src/arc_runtime_release_transport.js'),transport);
+assert.equal(attendanceRead('src/arc_attendance_authority_adapter.js'),menuRead('src/arc_attendance_authority_adapter.js'));
+assert.equal(attendanceRead('src/arc_v8_attendance.js'),menuRead('src/arc_v8_attendance.js'));
+console.log('PASS exact archived menu and Attendance workspace update boundaries');

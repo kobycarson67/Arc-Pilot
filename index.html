@@ -1372,8 +1372,17 @@ function navBack() { if (document.getElementById("inventoryOverlay")) { closeInv
 } let prev = navHistory.pop(); if (prev)
     navRender(prev); }
 async function navSwitchClass(id) { closeClassMenu(); if (!id)
-    return; state.activeSectionId = id; let sec = activeSection(); if (sec)
-    state.course = sec.course; save(); if(batchBAuthorityActive())await refreshBatchBProjection(); renderRoster(); }
+    return;
+    const fromView = navCurrentView;
+    state.activeSectionId = id;
+    let sec = activeSection();
+    if (sec) state.course = sec.course;
+    save();
+    if(batchBAuthorityActive()) await refreshBatchBProjection();
+    if (state.activeSectionId !== id || navCurrentView !== fromView) return;
+    if (fromView === "forecast" && sec) renderClassForecast();
+    else renderRoster();
+}
 function updateSimulationIndicator() {
     let marker = simulationActive(), banner = document.getElementById("simulationBanner"), label = document.getElementById("simulationBannerLabel");
     document.body.classList.toggle("arc-simulation-active", !!marker);

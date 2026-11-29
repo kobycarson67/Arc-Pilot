@@ -65,7 +65,7 @@ assert.equal(repairRead('src/arc_runtime_release_transport.js'),transport);
 assert.equal(repairRead('src/simulation_foundation.js'),currentRead('src/simulation_foundation.js'));
 console.log('PASS exact archived releases and scenario cues transport boundaries');
 
-const pacingRead=f=>fs.readFileSync(f,'utf8'),pacingBuild=build(pacingRead('app-build.js')),pacingSuffix='-pacing-partial-replay-1';
+const pacingRead=f=>cp.execFileSync('git',['show','77a5209d775043e91106b0ca7cdb8a6d50d8c2e1'+':'+f],{encoding:'utf8'}),pacingBuild=build(pacingRead('app-build.js')),pacingSuffix='-pacing-partial-replay-1';
 assert.equal(pacingBuild.build,repairBuild.build+pacingSuffix);
 assert.equal(pacingBuild.shell,repairBuild.shell+pacingSuffix);
 assert.equal(pacingBuild.releasePredecessorId,'arc-release-sha256:846fa4bdba450ab9efa009a7f0f73f4af591d0617f50668a9fc0732e5f0dbbd9');
@@ -80,3 +80,20 @@ assert.equal(pacingRead('sw.js').replaceAll(repairQuery+pacingSuffix,repairQuery
 assert.equal(pacingRead('src/arc_runtime_release_transport.js'),transport);
 assert.equal(pacingRead('src/class_forecast.js'),repairRead('src/class_forecast.js'));
 console.log('PASS exact archived scenario cues and pacing update boundaries');
+
+const menuRead=f=>fs.readFileSync(f,'utf8'),menuBuild=build(menuRead('app-build.js')),menuSuffix='-classroom-menu-cleanup-1';
+assert.equal(menuBuild.build,pacingBuild.build+menuSuffix);
+assert.equal(menuBuild.shell,pacingBuild.shell+menuSuffix);
+assert.equal(menuBuild.currentBuildLabel,'classroom-menu-cleanup-1');
+assert.equal(menuBuild.releasePredecessorId,'arc-release-sha256:b00526fefd4f5a3b92d5715a307bbf3e2883530c53c133accff37db0d74ec3db');
+assert.equal(menuBuild.releaseEvidenceEndpoint,pacingBuild.releaseEvidenceEndpoint);
+assert.equal(menuBuild.releaseReviewerAuthority,pacingBuild.releaseReviewerAuthority);
+const menuContract=JSON.parse(menuRead(f));
+assert.equal(menuContract.buildIdentity,menuBuild.build);
+assert.deepEqual({...menuContract,buildIdentity:pacingContract.buildIdentity},pacingContract);
+const pacingQuery=repairQuery+pacingSuffix;
+assert.equal(menuRead('sw.js').split('\n')[0].split(pacingQuery+menuSuffix).length-1,5);
+assert.equal(menuRead('sw.js').replaceAll(pacingQuery+menuSuffix,pacingQuery),pacingRead('sw.js'));
+assert.equal(menuRead('src/arc_runtime_release_transport.js'),transport);
+assert.equal(menuRead('src/class_forecast.js'),pacingRead('src/class_forecast.js'));
+console.log('PASS exact archived pacing and classroom menu update boundaries');

@@ -581,8 +581,7 @@ async function refreshBatchAProjection(context = {}) {
     return batchAAuthorityRuntime.projectionCache.reload({ day: context.day || dateKey(), selectedSectionId: context.selectedSectionId === undefined ? state.activeSectionId : context.selectedSectionId });
 }
 function batchARead() { return batchAAuthorityActive() ? batchAAuthorityRuntime.projectionCache.get() : null; }
-async function routeAttendanceAuthority(action, payload, legacyMutation) {
-    if (typeof simulationScenarioAuthorityActive === "function" && simulationScenarioAuthorityActive()) return legacyMutation(payload);
+async function routeAttendanceAuthority(action, payload, legacyMutation) { if (typeof simulationScenarioAuthorityActive === "function" && simulationScenarioAuthorityActive()) return legacyMutation(payload);
     if (!batchAAuthorityActive()) return attendanceAuthorityAdapter.runLegacy(action, payload, legacyMutation);
     const classPass = (action === "pass-start" || action === "pass-return") && navCurrentView === "attendance-class";
     const revision = classPass ? navMark.revision || 0 : null, sectionId = classPass ? state.activeSectionId : null;

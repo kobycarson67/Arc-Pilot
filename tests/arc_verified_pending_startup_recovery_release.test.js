@@ -98,7 +98,8 @@ assert.equal(menuRead('src/arc_runtime_release_transport.js'),transport);
 assert.equal(menuRead('src/class_forecast.js'),pacingRead('src/class_forecast.js'));
 console.log('PASS exact archived pacing and classroom menu update boundaries');
 
-const attendanceRead=f=>fs.readFileSync(f,'utf8'),attendanceBuild=build(attendanceRead('app-build.js')),attendanceSuffix='-attendance-workspace-continuity-1';
+// Keep the applied release evidence pinned; later functional candidates may change these files.
+const attendanceRead=f=>cp.execFileSync('git',['show','67a5f96d01c0f3b5a189dcd9c2fba1bf4a82a3d1'+':'+f],{encoding:'utf8'}),attendanceBuild=build(attendanceRead('app-build.js')),attendanceSuffix='-attendance-workspace-continuity-1';
 assert.equal(attendanceBuild.build,menuBuild.build+attendanceSuffix);
 assert.equal(attendanceBuild.shell,menuBuild.shell+attendanceSuffix);
 assert.equal(attendanceBuild.currentBuildLabel,'attendance-workspace-continuity-1');

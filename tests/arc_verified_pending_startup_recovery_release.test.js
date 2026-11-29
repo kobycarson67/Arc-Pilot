@@ -117,7 +117,7 @@ assert.equal(attendanceRead('src/arc_attendance_authority_adapter.js'),menuRead(
 assert.equal(attendanceRead('src/arc_v8_attendance.js'),menuRead('src/arc_v8_attendance.js'));
 console.log('PASS exact archived menu and Attendance workspace update boundaries');
 
-const classroomRead=f=>fs.readFileSync(f,'utf8'),classroomBuild=build(classroomRead('app-build.js')),classroomSuffix='-classroom-day-recovery-1';
+const classroomRead=f=>cp.execFileSync('git',['show','af746c6020e1f3828ae049b8d729031377a46574'+':'+f],{encoding:'utf8'}),classroomBuild=build(classroomRead('app-build.js')),classroomSuffix='-classroom-day-recovery-1';
 assert.equal(classroomBuild.build,attendanceBuild.build+classroomSuffix);
 assert.equal(classroomBuild.shell,attendanceBuild.shell+classroomSuffix);
 assert.equal(classroomBuild.currentBuildLabel,'classroom-day-recovery-1');
@@ -132,3 +132,19 @@ assert.equal(classroomRead('sw.js').split('\n')[0].split(attendanceQuery+classro
 assert.equal(classroomRead('sw.js').replaceAll(attendanceQuery+classroomSuffix,attendanceQuery),attendanceRead('sw.js'));
 for (const source of ['src/arc_runtime_release_transport.js','src/arc_update_release_distribution.js','src/arc_attendance_authority_adapter.js','src/arc_v8_storage.js']) assert.equal(classroomRead(source),attendanceRead(source),source);
 console.log('PASS classroom-day candidate update identity and unchanged transport/storage contracts');
+
+const reportRead=f=>fs.readFileSync(f,'utf8'),reportBuild=build(reportRead('app-build.js')),reportSuffix='-attendance-report-corrections-1';
+assert.equal(reportBuild.build,classroomBuild.build+reportSuffix);
+assert.equal(reportBuild.shell,classroomBuild.shell+reportSuffix);
+assert.equal(reportBuild.currentBuildLabel,'attendance-report-corrections-1');
+assert.equal(reportBuild.releasePredecessorId,'arc-release-sha256:bef86b5a1e1a4f82a4cf0f0f592f8242653546c5fbc79e2e00a0b50100201cef');
+assert.equal(reportBuild.releaseEvidenceEndpoint,classroomBuild.releaseEvidenceEndpoint);
+assert.equal(reportBuild.releaseReviewerAuthority,classroomBuild.releaseReviewerAuthority);
+const reportContract=JSON.parse(reportRead(f));
+assert.equal(reportContract.buildIdentity,reportBuild.build);
+assert.deepEqual({...reportContract,buildIdentity:classroomContract.buildIdentity},classroomContract);
+const classroomQuery=attendanceQuery+classroomSuffix;
+assert.equal(reportRead('sw.js').split('\n')[0].split(classroomQuery+reportSuffix).length-1,5);
+assert.equal(reportRead('sw.js').replaceAll(classroomQuery+reportSuffix,classroomQuery),classroomRead('sw.js'));
+for (const source of ['src/arc_runtime_release_transport.js','src/arc_update_release_distribution.js','src/arc_attendance_authority_adapter.js','src/arc_v8_storage.js']) assert.equal(reportRead(source),classroomRead(source),source);
+console.log('PASS attendance report candidate identity and unchanged transport/storage contracts');

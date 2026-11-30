@@ -3268,7 +3268,7 @@ async function endTemporaryShopVisitor(sessionId,revision,button){
         if(!committed)button.disabled=false;
     }
     if(!committed)return;
-    if(typeof markAutomaticOneDriveChange==='function')markAutomaticOneDriveChange('authoritative-v8-change');
+    try{if(typeof markAutomaticOneDriveChange==='function')markAutomaticOneDriveChange('authoritative-v8-change');}catch(error){console.warn('ARC could not notify backup of a saved shop checkout.');}
     const refresh=async()=>{
         if(!current()||!button.isConnected)return;
         button.disabled=true;

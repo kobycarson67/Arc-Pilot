@@ -51,6 +51,12 @@ await test('ordinary visitor checkout validates scope and atomically ends a matc
  await assert.rejects(f.repo.endSupplementalSession(id,1,end,{...scope,sectionId:'other'}),e=>e.code==='PHYSICAL_CONTEXT_MISMATCH');
  assert.deepEqual(await f.storage.read(f.S.supplementalSessions,id),s);
  assert.deepEqual(await f.storage.read(f.S.boothAssignments,booth.boothAssignmentId),booth);
+ const mismatch={...booth,physicalSectionId:'other'};
+ f.storage._maps[f.S.boothAssignments].set(booth.boothAssignmentId,mismatch);
+ await assert.rejects(f.repo.endSupplementalSession(id,1,end,scope),e=>e.code==='INTEGRITY_MISMATCH');
+ assert.deepEqual(await f.storage.read(f.S.supplementalSessions,id),s);
+ assert.deepEqual(await f.storage.read(f.S.boothAssignments,booth.boothAssignmentId),mismatch);
+ f.storage._maps[f.S.boothAssignments].set(booth.boothAssignmentId,booth);
  const transaction=f.storage.transaction.bind(f.storage);
  f.storage.transaction=(stores,work)=>transaction(stores,tx=>work({...tx,put:async(store,row)=>{if(store===f.S.supplementalSessions)throw new Error('synthetic transaction failure');return tx.put(store,row);}}));
  await assert.rejects(f.repo.endSupplementalSession(id,1,end,scope),/synthetic transaction failure/);

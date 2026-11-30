@@ -41,14 +41,18 @@ await test('same-day Workplace recurrence spans scheduled and supplemental perio
 await test('ActivityAttempt supplemental context preserves StudentActivity academic owner',async()=>{let f=fixture(),g=graded(f),s=await f.repo.startSupplementalSession({studentId:'s1',homeEnrollmentId:'e1',schoolDate:'2026-10-05',physicalSectionId:'sec-awt',startedAt:'2026-10-05T11:00:00Z',authorizedBy:'teacher'}),attempt=await f.activity.createAttempt({studentActivityId:g.sa.studentActivityId,startedAt:'2026-10-05T11:10:00Z',supplementalSessionId:s.supplementalSessionId});assert.equal(attempt.supplementalSessionId,s.supplementalSessionId);assert.equal((await f.storage.read(f.S.studentActivities,g.sa.studentActivityId)).enrollmentId,'e1');assert.equal((await f.storage.query(f.S.gradebookEntries)).length,1)});
 await test('EvidenceSource validates supplemental Student, home Enrollment, and occurrence time',async()=>{let f=fixture(),g=graded(f),s=await f.repo.startSupplementalSession({studentId:'s1',homeEnrollmentId:'e1',schoolDate:'2026-10-05',physicalSectionId:'sec-awt',startedAt:'2026-10-05T11:00:00Z',authorizedBy:'teacher'}),source=await f.evidence.createEvidenceSource({studentId:'s1',enrollmentId:'e1',sourceType:'Skill Challenge',occurredAt:'2026-10-05T11:10:00Z',activityVersionId:g.v.versionId,studentActivityId:g.sa.studentActivityId,supplementalSessionId:s.supplementalSessionId});assert.equal(source.enrollmentId,'e1');assert.equal(source.context.physicalContext.physicalSectionId,'sec-awt');await assert.rejects(f.evidence.createEvidenceSource({...source,sourceId:undefined,studentId:'s2',enrollmentId:'e2'}),e=>e.code==='INTEGRITY_MISMATCH')});
 await test('ordinary visitor checkout validates scope and atomically ends a matching linked booth at the captured time',async()=>{
- const f=fixture(),s=await f.repo.startSupplementalSession({studentId:'s1',homeEnrollmentId:'e1',schoolDate:'2026-10-05',physicalSectionId:'sec-awt',startedAt:'2026-10-05T18:00:00Z',authorizedBy:'teacher'});
- const id=s.supplementalSessionId,booth={boothAssignmentId:'booth-1',studentId:s.studentId,enrollmentId:s.homeEnrollmentId,schoolDate:s.schoolDate,physicalSectionId:s.physicalSectionId,supplementalSessionId:id,startedAt:'2026-10-05T18:05:00Z',endedAt:null,activeState:'active',lifecycle:'active',revision:1};
+ // This UI route validates school-local dates. Use one clock for all instants.
+ const localTime=(day,hour,minute=0)=>new Date(2026,9,day,hour,minute).toISOString();
+ const f=fixture(),s=await f.repo.startSupplementalSession({studentId:'s1',homeEnrollmentId:'e1',schoolDate:'2026-10-05',physicalSectionId:'sec-awt',startedAt:localTime(5,12),authorizedBy:'teacher'});
+ const id=s.supplementalSessionId,booth={boothAssignmentId:'booth-1',studentId:s.studentId,enrollmentId:s.homeEnrollmentId,schoolDate:s.schoolDate,physicalSectionId:s.physicalSectionId,supplementalSessionId:id,startedAt:localTime(5,12,5),endedAt:null,activeState:'active',lifecycle:'active',revision:1};
  const unrelated={...booth,boothAssignmentId:'booth-2',supplementalSessionId:'other-session'};
  f.storage._maps[f.S.boothAssignments].set(booth.boothAssignmentId,booth);
  f.storage._maps[f.S.boothAssignments].set(unrelated.boothAssignmentId,unrelated);
- const end=new Date(2026,9,5,17,0,0).toISOString(),scope={sectionId:s.physicalSectionId,schoolDate:s.schoolDate};
+ const end=localTime(5,17),scope={sectionId:s.physicalSectionId,schoolDate:s.schoolDate};
  await assert.rejects(f.repo.endSupplementalSession(id,0,end,scope),e=>e.code==='WRITE_CONFLICT');
  await assert.rejects(f.repo.endSupplementalSession(id,1,end,{...scope,sectionId:'other'}),e=>e.code==='PHYSICAL_CONTEXT_MISMATCH');
+ await assert.rejects(f.repo.endSupplementalSession(id,1,localTime(4,17),scope),e=>e.code==='INVALID_SUPPLEMENTAL_SESSION');
+ await assert.rejects(f.repo.endSupplementalSession(id,1,localTime(6,17),scope),e=>e.code==='PHYSICAL_CONTEXT_MISMATCH');
  assert.deepEqual(await f.storage.read(f.S.supplementalSessions,id),s);
  assert.deepEqual(await f.storage.read(f.S.boothAssignments,booth.boothAssignmentId),booth);
  const mismatch={...booth,physicalSectionId:'other'};

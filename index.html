@@ -3251,7 +3251,32 @@ function showPriorShopVisitReview(studentId){
     if(!rows.length)result.textContent='No prior shop visit is open for review.';document.body.appendChild(overlay);
 }
 async function startTemporaryShopVisitor(){let sec=activeSection(),choice=(document.getElementById('temporaryVisitorChoice')||{}).value||'',reason=((document.getElementById('temporaryVisitorReason')||{}).value||'').trim(),result=document.getElementById('temporaryVisitorResult'),parts=choice.split('|');if(!sec||parts.length!==2||!reason){if(result)result.textContent='Choose an existing enrolled Student and enter an instructor reason.';return;}try{await routeAttendanceAuthority('supplemental-start',{studentId:parts[0],homeSectionId:parts[1],physicalSectionId:sec.id,schoolDate:dateKey(),startedAt:new Date().toISOString(),authorizedBy:'Instructor',reason,context:{normalArcFastRoster:true}},()=>{throw Object.assign(new Error('Supplemental Sessions require v8 Live Classroom authority.'),{code:'V8_AUTHORITY_REQUIRED'});});removeById('temporaryShopVisitorOverlay');renderRoster();}catch(error){if(result&&result.isConnected){result.textContent=(error.code?error.code+': ':'')+(error.message||String(error));if(error.code==='OVERLAPPING_SUPPLEMENTAL_SESSION'&&priorShopVisits(parts[0]).length){result.textContent='This student has a previous shop visit that is still open. ';result.append(priorShopVisitButton('Review previous visit',()=>showPriorShopVisitReview(parts[0])));}}}}
-async function endTemporaryShopVisitor(sessionId,revision){if(!confirm('Check this temporary visitor out of the shop?'))return;try{let projection=batchARead(),assignment=projection&&projection.snapshot&&projection.snapshot.boothAssignments.find(x=>x.supplementalSessionId===sessionId&&x.activeState==='active'&&x.lifecycle==='active'),endedAt=new Date().toISOString();if(assignment){let owner=ArcV8BoothOperations.create({storage:academicAuthorityRuntime.storage,actor:'Instructor'});await owner.endAssignment(assignment.boothAssignmentId,assignment.revision,endedAt,'Supplemental visitor checkout');}await routeAttendanceAuthority('supplemental-end',{supplementalSessionId:sessionId,expectedRevision:Number(revision),endedAt},()=>{throw Object.assign(new Error('Supplemental Sessions require v8 Live Classroom authority.'),{code:'V8_AUTHORITY_REQUIRED'});});renderRoster();}catch(error){alert((error.code?error.code+': ':'')+(error.message||String(error)));}}
+const temporaryShopCheckoutPending=new Set();
+async function endTemporaryShopVisitor(sessionId,revision,button){
+    if(!button||!button.isConnected||button.disabled||temporaryShopCheckoutPending.has(sessionId)||!batchAAuthorityActive()||navCurrentView!=='roster'||!confirm('Check this temporary visitor out of the shop?'))return;
+    const sectionId=state.activeSectionId,schoolDate=dateKey(),navigation=navMark.revision||0,endedAt=new Date().toISOString(),modal=document.querySelector('.modal.show');
+    const current=()=>navCurrentView==='roster'&&state.activeSectionId===sectionId&&dateKey()===schoolDate&&(navMark.revision||0)===navigation&&document.querySelector('.modal.show')===modal;
+    let committed=false;
+    button.disabled=true;temporaryShopCheckoutPending.add(sessionId);
+    try{
+        await attendanceAuthorityAdapter.runV8('supplemental-checkout',{supplementalSessionId:sessionId,expectedRevision:Number(revision),endedAt,sectionId,schoolDate});
+        committed=true;
+    }catch(error){
+        if(current())alert((error.code?error.code+': ':'')+(error.message||String(error)));
+    }finally{
+        temporaryShopCheckoutPending.delete(sessionId);
+        if(!committed)button.disabled=false;
+    }
+    if(!committed)return;
+    if(typeof markAutomaticOneDriveChange==='function')markAutomaticOneDriveChange('authoritative-v8-change');
+    const refresh=async()=>{
+        if(!current()||!button.isConnected)return;
+        button.disabled=true;
+        try{await refreshBatchAProjection({day:schoolDate,selectedSectionId:sectionId});if(current()){renderRoster();showArcFeedback('Visitor checked out','The shop roster is up to date.');}}
+        catch(error){if(current()&&button.isConnected){button.textContent='Refresh roster';button.onclick=refresh;button.disabled=false;showArcFeedback('Visitor checked out','The roster did not refresh. Tap Refresh roster. Nothing will be saved again.');}}
+    };
+    await refresh();
+}
 function renderRoster(options = {}) {
     ensureBoothModel();
     closeExpiredBoothAssignments();
@@ -3266,7 +3291,7 @@ function renderRoster(options = {}) {
         let visitor=st._physicalPresence==='temporary_shop_visitor',g = gaps(st).slice(0, 3), status = visitor?'supplemental':(sec ? attendanceStatus(st.id, sec.id, today) : "present"), pass = visitor?null:passes.find(x => x.studentId === st.id);
         let statusHtml = visitor ? `<span class="pill warn">Temporary visitor</span>` : pass ? `<span class="pill warn" data-roster-pass-id="${pass.id}">${rosterPassDurationText(pass)}</span>` : status === "present" ? `<span class="pill good">Present</span>` : `<span class="pill ${["unexcused", "excused", "activity", "left_early"].includes(status) ? "warn" : ""}">${attendanceStatusLabel(status)}</span>`;
         let passButton = pass ? `<button class="btn primary" onclick="returnStudentPass('${pass.id}')">Returned</button>` : (["present", "tardy"].includes(status) ? `<button class="btn" onclick="showQuickPassMenu('${st.id}')">Pass</button>` : "");
-        let checkout=visitor&&st._supplementalSession?`<button class="btn" onclick="endTemporaryShopVisitor('${st._supplementalSession.supplementalSessionId}',${st._supplementalSession.revision})">Check Out</button>`:'';
+        let checkout=visitor&&st._supplementalSession?`<button class="btn" onclick="endTemporaryShopVisitor('${st._supplementalSession.supplementalSessionId}',${st._supplementalSession.revision},this)">Check Out</button>`:'';
         return `<div class="student fast-roster-student"><div class="student-identity"><b>${st.name}</b><br>${typeof st.pathway==='string'&&st.pathway.trim()?'<span class="pill">'+escapePhotoText(st.pathway)+'</span> ':''}${statusHtml}<br><span class="small">Competency ${avgRating(st).toFixed(1)} • ${prof(st)} Proficient+</span></div><div>${boothBadgeHtml(st, sec)}</div><div class="roster-project-context">${fastRosterProjectHtml(st)}</div><div>${fastRosterNeedHtml(st)}</div><div class="roster-actions" style="display:flex;gap:6px;flex-wrap:wrap">${passButton}${checkout}<button class="btn primary" onclick="openStudent('${st.id}')">Open</button></div></div>`;
     }).join("")}</div>`;
     const warning=document.getElementById("priorShopVisitWarning");if(warning&&priorShopVisits().length)warning.append(priorShopVisitButton("Review previous visits",()=>showPriorShopVisitReview()));

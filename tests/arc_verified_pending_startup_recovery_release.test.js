@@ -149,7 +149,7 @@ assert.equal(reportRead('sw.js').replaceAll(classroomQuery+reportSuffix,classroo
 for (const source of ['src/arc_runtime_release_transport.js','src/arc_update_release_distribution.js','src/arc_attendance_authority_adapter.js','src/arc_v8_storage.js']) assert.equal(reportRead(source),classroomRead(source),source);
 console.log('PASS attendance report candidate identity and unchanged transport/storage contracts');
 
-const visitorRead=f=>fs.readFileSync(f,'utf8'),visitorBuild=build(visitorRead('app-build.js')),visitorSuffix='-prior-shop-visit-review-1';
+const visitorRead=f=>cp.execFileSync('git',['show','5a9cc92565717e6abca31d10e3871cfdd0be5f4d:'+f],{encoding:'utf8'}),visitorBuild=build(visitorRead('app-build.js')),visitorSuffix='-prior-shop-visit-review-1';
 assert.equal(visitorBuild.build,reportBuild.build+visitorSuffix);
 assert.equal(visitorBuild.shell,reportBuild.shell+visitorSuffix);
 assert.equal(visitorBuild.currentBuildLabel,'prior-shop-visit-review-1');
@@ -164,3 +164,19 @@ assert.equal(visitorRead('sw.js').split('\n')[0].split(reportQuery+visitorSuffix
 assert.equal(visitorRead('sw.js').replaceAll(reportQuery+visitorSuffix,reportQuery),reportRead('sw.js'));
 for(const source of ['src/arc_runtime_release_transport.js','src/arc_update_release_distribution.js','src/arc_v8_storage.js'])assert.equal(visitorRead(source),reportRead(source),source);
 console.log('PASS prior shop visitor candidate identity and unchanged transport/storage schemas');
+
+const checkoutRead=f=>fs.readFileSync(f,'utf8'),checkoutBuild=build(checkoutRead('app-build.js')),checkoutSuffix='-same-day-shop-checkout-atomic-1';
+assert.equal(checkoutBuild.build,visitorBuild.build+checkoutSuffix);
+assert.equal(checkoutBuild.shell,visitorBuild.shell+checkoutSuffix);
+assert.equal(checkoutBuild.currentBuildLabel,'same-day-shop-checkout-atomic-1');
+assert.equal(checkoutBuild.releasePredecessorId,'arc-release-sha256:52537efeacc5a8e751b0be60f0f5ba647df26b530d97bfbbd85090c3a28e0a06');
+assert.equal(checkoutBuild.releaseEvidenceEndpoint,visitorBuild.releaseEvidenceEndpoint);
+assert.equal(checkoutBuild.releaseReviewerAuthority,visitorBuild.releaseReviewerAuthority);
+const checkoutContract=JSON.parse(checkoutRead(f));
+assert.equal(checkoutContract.buildIdentity,checkoutBuild.build);
+assert.deepEqual({...checkoutContract,buildIdentity:visitorContract.buildIdentity},visitorContract);
+const visitorQuery=reportQuery+visitorSuffix;
+assert.equal(checkoutRead('sw.js').split('\n')[0].split(visitorQuery+checkoutSuffix).length-1,5);
+assert.equal(checkoutRead('sw.js').replaceAll(visitorQuery+checkoutSuffix,visitorQuery),visitorRead('sw.js'));
+for(const source of ['src/arc_runtime_release_transport.js','src/arc_update_release_distribution.js','src/arc_v8_storage.js'])assert.equal(checkoutRead(source),visitorRead(source),source);
+console.log('PASS same-day shop checkout candidate identity and unchanged transport/storage schemas');

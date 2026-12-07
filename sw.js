@@ -1,4 +1,4 @@
-importScripts('./app-build.js?arc-worker-rev=verified-pending-startup-recovery-6-codex-review-role-routing-1-activity-write-safety-1-scenario-quarter-boundaries-1-fictional-activity-results-1-scenario-work-cues-1-pacing-partial-replay-1-classroom-menu-cleanup-1-attendance-workspace-continuity-1-classroom-day-recovery-1-attendance-report-corrections-1-prior-shop-visit-review-1-same-day-shop-checkout-atomic-1','./src/arc_runtime_provenance.js?arc-worker-rev=verified-pending-startup-recovery-6-codex-review-role-routing-1-activity-write-safety-1-scenario-quarter-boundaries-1-fictional-activity-results-1-scenario-work-cues-1-pacing-partial-replay-1-classroom-menu-cleanup-1-attendance-workspace-continuity-1-classroom-day-recovery-1-attendance-report-corrections-1-prior-shop-visit-review-1-same-day-shop-checkout-atomic-1','./src/arc_service_worker_closure.js?arc-worker-rev=verified-pending-startup-recovery-6-codex-review-role-routing-1-activity-write-safety-1-scenario-quarter-boundaries-1-fictional-activity-results-1-scenario-work-cues-1-pacing-partial-replay-1-classroom-menu-cleanup-1-attendance-workspace-continuity-1-classroom-day-recovery-1-attendance-report-corrections-1-prior-shop-visit-review-1-same-day-shop-checkout-atomic-1','./src/arc_runtime_release_transport.js?arc-worker-rev=verified-pending-startup-recovery-6-codex-review-role-routing-1-activity-write-safety-1-scenario-quarter-boundaries-1-fictional-activity-results-1-scenario-work-cues-1-pacing-partial-replay-1-classroom-menu-cleanup-1-attendance-workspace-continuity-1-classroom-day-recovery-1-attendance-report-corrections-1-prior-shop-visit-review-1-same-day-shop-checkout-atomic-1','./src/arc_update_release_distribution.js?arc-worker-rev=verified-pending-startup-recovery-6-codex-review-role-routing-1-activity-write-safety-1-scenario-quarter-boundaries-1-fictional-activity-results-1-scenario-work-cues-1-pacing-partial-replay-1-classroom-menu-cleanup-1-attendance-workspace-continuity-1-classroom-day-recovery-1-attendance-report-corrections-1-prior-shop-visit-review-1-same-day-shop-checkout-atomic-1');
+importScripts('./app-build.js?arc-worker-rev=verified-pending-startup-recovery-6-codex-review-role-routing-1-activity-write-safety-1-scenario-quarter-boundaries-1-fictional-activity-results-1-scenario-work-cues-1-pacing-partial-replay-1-classroom-menu-cleanup-1-attendance-workspace-continuity-1-classroom-day-recovery-1-attendance-report-corrections-1-prior-shop-visit-review-1-same-day-shop-checkout-atomic-1-verified-update-base-1-keep-recovery-open-1-updater-only-retry-1','./src/arc_runtime_provenance.js?arc-worker-rev=verified-pending-startup-recovery-6-codex-review-role-routing-1-activity-write-safety-1-scenario-quarter-boundaries-1-fictional-activity-results-1-scenario-work-cues-1-pacing-partial-replay-1-classroom-menu-cleanup-1-attendance-workspace-continuity-1-classroom-day-recovery-1-attendance-report-corrections-1-prior-shop-visit-review-1-same-day-shop-checkout-atomic-1-verified-update-base-1-keep-recovery-open-1-updater-only-retry-1','./src/arc_service_worker_closure.js?arc-worker-rev=verified-pending-startup-recovery-6-codex-review-role-routing-1-activity-write-safety-1-scenario-quarter-boundaries-1-fictional-activity-results-1-scenario-work-cues-1-pacing-partial-replay-1-classroom-menu-cleanup-1-attendance-workspace-continuity-1-classroom-day-recovery-1-attendance-report-corrections-1-prior-shop-visit-review-1-same-day-shop-checkout-atomic-1-verified-update-base-1-keep-recovery-open-1-updater-only-retry-1','./src/arc_runtime_release_transport.js?arc-worker-rev=verified-pending-startup-recovery-6-codex-review-role-routing-1-activity-write-safety-1-scenario-quarter-boundaries-1-fictional-activity-results-1-scenario-work-cues-1-pacing-partial-replay-1-classroom-menu-cleanup-1-attendance-workspace-continuity-1-classroom-day-recovery-1-attendance-report-corrections-1-prior-shop-visit-review-1-same-day-shop-checkout-atomic-1-verified-update-base-1-keep-recovery-open-1-updater-only-retry-1','./src/arc_update_release_distribution.js?arc-worker-rev=verified-pending-startup-recovery-6-codex-review-role-routing-1-activity-write-safety-1-scenario-quarter-boundaries-1-fictional-activity-results-1-scenario-work-cues-1-pacing-partial-replay-1-classroom-menu-cleanup-1-attendance-workspace-continuity-1-classroom-day-recovery-1-attendance-report-corrections-1-prior-shop-visit-review-1-same-day-shop-checkout-atomic-1-verified-update-base-1-keep-recovery-open-1-updater-only-retry-1');
 const VERSION=self.ARC_BUILD.shell;
 const CACHE='arc-pilot-'+VERSION;
 const CORE=['./','./index.html','./app.webmanifest','./app-build.js','./icons/favicon-32.png','./icons/apple-touch-icon-180.png','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-maskable-192.png','./icons/icon-maskable-512.png','./assets/brand/runtime/arc-welding-dashboard-hero-1440.webp','./assets/brand/runtime/arc-titanium-industrial-background-1440.webp','./assets/brand/runtime/arc-welding-primary-logo-960.png','./assets/brand/runtime/arc-welding-lettermark-720.png','./src/arc_visual_foundation.css','./src/arc_titanium_visual_system.css','./src/arc_titanium_visual_refinement_1.css','./src/arc_icons.js','./src/arc_titanium_shell.js','./src/app_update_controller.js','./src/arc_v8_storage.js','./src/arc_v8_academic.js','./src/arc_v8_activity.js','./src/arc_v8_project.js','./src/arc_v8_evidence.js','./src/arc_v8_workplace_safety.js','./src/arc_v8_gradebook.js','./src/arc_gradebook_authority_adapter.js','./src/arc_student_history_projection.js','./src/arc_v8_attendance.js','./src/arc_attendance_authority_adapter.js','./src/arc_project_technical_authority_adapter.js','./src/arc_competency_evidence_authority_adapter.js','./src/arc_v8_artifacts.js','./src/arc_v8_booth_operations.js','./src/arc_v8_backup_recovery.js','./src/arc_v8_engineering_verification.js','./engineering/arc_v8_verification.html','./engineering/arc_v8_verification_page.js','./src/project_checkpoints.js','./src/project_checkpoint_controller.js','./src/project_checkpoint_presenter.js','./src/project_tab_adapter.js','./src/project_checkpoint_persistence.js','./src/project_checkpoint_host_bridge.js','./src/project_checkpoint_card.js','./src/project_bank.js','./src/booth_assignment_lifecycle.js','./src/class_forecast.js','./src/simulation_foundation.js','./src/simulation_fixtures.js','./src/teaching_tips.js','./src/inventory.js','./src/material_inventory.js','./src/material_inventory_presenter.js','./src/material_inventory_modal_lifecycle.js','./src/deployment_readiness.js'];
@@ -109,6 +109,8 @@ const releaseTransport=self.ArcRuntimeReleaseTransport.createWorkerCoordinator({
   expectedReviewerAuthority:self.ARC_BUILD.releaseReviewerAuthority,
   expectedPredecessorReleaseId:self.ARC_BUILD.releasePredecessorId,
   recoveryCapability:self.ARC_BUILD.recoveryCapability,
+  compatibleBaseReleaseIds:self.ARC_BUILD.releaseCompatibleBaseIds,
+  installedUpgradeBaseId:wasInstalledOverAnExistingWorker,
   lifecycleRole:()=>persistedWorkerLifecycleRole(),
   skipWaiting:()=>self.skipWaiting()
 });
@@ -129,9 +131,33 @@ const releaseDistribution=self.ArcUpdateReleaseDistribution.create({
   applicationOrigin:self.location.origin,
   allowLoopback:self.location.hostname==='127.0.0.1'||self.location.hostname==='localhost'
 });
+async function verifiedInstalledUpgradeBase(active){
+  const policy=self.ARC_BUILD.releaseCompatibleBaseIds||[];
+  if(!policy.length)return releaseTransport.currentPredecessorVerified(true);
+  // Resolve the actual incumbent, not just an older healthy entry left in Cache Storage.
+  if((await caches.keys()).includes(releaseTransport.constants.recoveryCache))
+    throw new Error('Return to the current ARC release before installing an update.');
+  const nonce=crypto.randomUUID(),t=self.ArcRuntimeReleaseTransport;
+  const status=await new Promise((resolve,reject)=>{
+    const channel=new MessageChannel(),timer=setTimeout(()=>{channel.port1.close();reject(new Error('The installed ARC worker did not confirm its release.'));},5000);
+    channel.port1.onmessage=event=>{clearTimeout(timer);channel.port1.close();const m=event.data;
+      if(m&&m.protocol===t.constants.protocol&&m.protocolVersion===t.constants.protocolVersion&&m.type===t.constants.types.response&&m.nonce===nonce&&m.payload&&m.payload.ok)resolve(m.payload.result);
+      else reject(new Error('The installed ARC worker did not return exact release status.'));
+    };
+    try{active.postMessage(t.envelope(t.constants.types.cacheStatus,nonce),[channel.port2]);}catch(error){clearTimeout(timer);channel.port1.close();reject(error);}
+  });
+  if(active!==self.registration.active||!status||status.state!=='VERIFIED_RELEASE'||status.role!=='active')return null;
+  const base=await releaseTransport.currentPredecessorVerified(true,status.releaseId);
+  if(!base||!['cacheName','releaseId','manifestSha256','closureSha256','receiptSha256'].every(key=>base[key]===status[key]))return null;
+  if(base.releaseId!==self.ARC_BUILD.releasePredecessorId){
+    const evidence=await releaseDistribution.load();
+    if(evidence.manifest.buildIdentity!==self.ARC_BUILD.build||!releaseTransport.compatibleWithUpgradeBase(base,evidence.manifest))return null;
+  }
+  return active===self.registration.active?base:null;
+}
 async function bootstrapVerifiedWaitingRelease(){
   if(!self.registration.active)return{state:'FIRST_INSTALL_NO_BOOTSTRAP'};
-  if(await persistedWorkerLifecycleRole()==='active'&&(await wasInstalledOverAnExistingWorker())!==self.ARC_BUILD.releasePredecessorId)return{state:'FIRST_INSTALL_NO_BOOTSTRAP'};
+  if(await persistedWorkerLifecycleRole()==='active'&&!(await wasInstalledOverAnExistingWorker()))return{state:'FIRST_INSTALL_NO_BOOTSTRAP'};
   try{
     const evidence=await releaseDistribution.load(),nonce='bootstrap-'+Date.now().toString(36),result=await releaseTransport.provisionFromVerifiedDistribution(self.ArcRuntimeReleaseTransport.envelope(self.ArcRuntimeReleaseTransport.constants.types.provision,nonce,evidence.provision));
     return result;
@@ -155,16 +181,33 @@ async function dispatchReleaseMessage(message,event){
     try{self.__arcReleaseBootstrapStatus=await ensureVerifiedWaitingRelease();return self.ArcRuntimeReleaseTransport.envelope(self.ArcRuntimeReleaseTransport.constants.types.response,'legacy-explicit-apply',{ok:true,result:await releaseTransport.applyLegacyVerified()});}
     catch(error){return self.ArcRuntimeReleaseTransport.envelope(self.ArcRuntimeReleaseTransport.constants.types.response,'legacy-explicit-apply',{ok:false,error:{code:error.code||error.name||'TRANSPORT_FAILED',message:error.message||String(error),details:error.details||null}});}
   }
-  if(message&&message.type===self.ArcRuntimeReleaseTransport.constants.types.query&&(self.registration.installing||self.registration.waiting||(await wasInstalledOverAnExistingWorker())===self.ARC_BUILD.releasePredecessorId)){
+  if(message&&message.type===self.ArcRuntimeReleaseTransport.constants.types.query&&(self.registration.installing||self.registration.waiting||await wasInstalledOverAnExistingWorker())){
     const first=await releaseTransport.dispatch(message),state=first&&first.payload&&first.payload.ok&&first.payload.result&&first.payload.result.state;
     if(state==='VERIFIED_RELEASE'||state==='VERIFIED_RELEASE_PENDING_APPLY'||state==='STAGING_IN_PROGRESS')return first;
+    // Older installed pages already issue QUERY from ordinary Settings Check.
+    // Only wait for synchronous retry when the exact pending cache failed asset validation.
+    const damage=await releaseTransport.exactPendingAssetDamage();
+    if(damage){
+      if(damage!=='CONFLICT'){
+        const retry=await ensureVerifiedWaitingRelease();
+        self.__arcReleaseBootstrapStatus=retry;
+        const next=await releaseTransport.dispatch(message);
+        if(next.payload?.ok&&['VERIFIED_RELEASE','VERIFIED_RELEASE_PENDING_APPLY'].includes(next.payload.result?.state))return next;
+      }
+      return self.ArcRuntimeReleaseTransport.envelope(self.ArcRuntimeReleaseTransport.constants.types.response,message.nonce,{ok:true,result:{state:damage==='CONFLICT'?'STAGING_CONFLICT':'STAGING_INCOMPLETE',retrySafe:damage!=='CONFLICT',applyAvailable:false}});
+    }
     const bootstrap=ensureVerifiedWaitingRelease().then(result=>{self.__arcReleaseBootstrapStatus=result;},error=>{self.__arcReleaseBootstrapStatus={state:'BOOTSTRAP_BLOCKED',error:{code:error.code||error.name,message:error.message}};});
     if(event&&typeof event.waitUntil==='function')event.waitUntil(bootstrap);
     return first;
   }
   return releaseTransport.dispatch(message);
 }
-self.addEventListener('install',event=>{releaseWorkerLifecycleRole='waiting';const predecessor=self.registration.active&&self.ARC_BUILD.releasePredecessorId;event.waitUntil(caches.open(CACHE).then(async cache=>{await cache.addAll(CORE);if(predecessor)await cache.put(WORKER_UPGRADE_PATH,new Response(predecessor,{headers:{'Content-Type':'text/plain'}}));}).then(()=>persistWorkerLifecycleRole('waiting')).then(()=>{self.__arcReleaseBootstrapStatus={state:'INSTALL_COMPLETE_AWAITING_VERIFICATION'};}));});
+self.addEventListener('install',event=>{releaseWorkerLifecycleRole='waiting';const active=self.registration.active;let predecessor=null;event.waitUntil(Promise.resolve().then(async()=>{
+  // A waiting worker can become active on browser close without any Apply action.
+  // If that worker cannot serve the pinned previous release, leave the incumbent in control.
+  if(active&&self.ARC_BUILD.releasePredecessorId){const base=await verifiedInstalledUpgradeBase(active);if(!base)throw Object.assign(new Error('No supported and verified installed ARC release. The current worker was retained.'),{code:'VERIFIED_PREDECESSOR_REQUIRED'});predecessor=base.releaseId;}
+  return caches.open(CACHE);
+}).then(async cache=>{await cache.addAll(CORE);if(predecessor)await cache.put(WORKER_UPGRADE_PATH,new Response(predecessor,{headers:{'Content-Type':'text/plain'}}));}).then(()=>persistWorkerLifecycleRole('waiting')).then(()=>{self.__arcReleaseBootstrapStatus={state:'INSTALL_COMPLETE_AWAITING_VERIFICATION'};}));});
 self.addEventListener('message',event=>{event.waitUntil(dispatchReleaseMessage(event.data,event).then(reply=>{if(event.ports&&event.ports[0])event.ports[0].postMessage(reply);else if(event.source&&event.source.postMessage)event.source.postMessage(reply);}));});
 function scopedRequestPath(url){
   const scopePath=new URL(self.registration.scope).pathname;
@@ -196,9 +239,10 @@ async function fetchRoutingState(){
   try{
     const release=await releaseTransport.currentVerified();
     if(release)return{release};
-    if(await releaseTransport.expectedReleaseStatePresent())return{error:Object.assign(new Error('The expected verified release cache is incomplete.'),{code:'EXPECTED_RELEASE_CACHE_INVALID'})};
+    const expectedCachePresent=await releaseTransport.expectedReleaseStatePresent();
     const upgrading=await wasInstalledOverAnExistingWorker();
-    if(upgrading){const predecessor=upgrading===self.ARC_BUILD.releasePredecessorId&&await releaseTransport.currentPredecessorVerified();if(predecessor)return{release:predecessor,predecessor:true};return{error:Object.assign(new Error('ARC cannot verify the exact previous release while the update is awaiting approval.'),{code:'VERIFIED_PREDECESSOR_REQUIRED'})};}
+    if(upgrading){const predecessor=await releaseTransport.currentPredecessorVerified(false,upgrading);if(predecessor)return{release:predecessor,predecessor:true,pending:expectedCachePresent};return{error:Object.assign(new Error('ARC cannot verify the exact previous release while the update is awaiting approval.'),{code:'VERIFIED_PREDECESSOR_REQUIRED'})};}
+    if(expectedCachePresent)return{error:Object.assign(new Error('The expected verified release cache is incomplete.'),{code:'EXPECTED_RELEASE_CACHE_INVALID'})};
     return{release:null};
   }catch(error){
     try{
@@ -246,7 +290,7 @@ function verifiedPendingDocument(release){
 }
 
 function routeVerifiedResponse(routing,cached){
-  if(!cached||!routing.predecessor)return cached;
+  if(!cached)return cached;
   const headers=new Headers(cached.headers);headers.set('Cache-Control','no-store');
   return new Response(cached.body,{status:cached.status,statusText:cached.statusText,headers});
 }
@@ -260,6 +304,7 @@ async function navigationResponse(event,url,target){
       }
       return verifiedReleaseUnavailable(routing.error);
     }
+    // Keep the verified incumbent usable for Backup & Recovery until an explicit Apply.
     if(routing.release){const verified=await caches.open(routing.release.cacheName),cached=await verified.match(new URL(target,self.registration.scope).href,{ignoreSearch:false});return routeVerifiedResponse(routing,cached)||verifiedReleaseUnavailable(Object.assign(new Error('Verified release navigation is absent.'),{code:'VERIFIED_NAVIGATION_MISSING'}));}
     const legacy=await caches.open(CACHE),cached=await legacy.match(new URL(target,self.registration.scope).href,{ignoreSearch:false});
     return cached||verifiedReleaseUnavailable(Object.assign(new Error('Legacy ARC navigation is absent from the active worker cache.'),{code:'LEGACY_NAVIGATION_MISSING'}));

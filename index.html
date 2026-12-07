@@ -1260,6 +1260,7 @@ function appBuildLabel(){let b=window.ARC_BUILD||{};return b.currentBuildLabel?'
 function appUpdateStatusClass(status){return status.code==='ready'||status.code==='current'||status.code==='reload_required'?'good':status.code==='offline'||status.code==='failed'||status.code==='blocked'||status.code==='recovery_blocked'||status.code==='activation_delayed'?'bad':status.code==='checking'||status.code==='verifying'||status.code==='installing'||status.code==='applying'||status.code==='recovery_active'?'warn':'';}
 function refreshAppUpdateUi(status){
     status=status||appUpdateController.state();
+    if(!status.ready){let staleBanner=document.getElementById('appUpdateReady');if(staleBanner)staleBanner.remove();}
     let message=document.getElementById('appUpdateStatusMessage'),apply=document.getElementById('applyUpdateButton'),check=document.getElementById('checkUpdateButton'),cancel=document.getElementById('cancelUpdateButton'),recovery=document.getElementById('recoverAppCodeButton'),recoveryMessage=document.getElementById('appRecoveryStatus'),progress=document.getElementById('appUpdateProgress'),online=document.getElementById('appUpdateOnline'),ready=document.getElementById('appUpdateReadyState');
     if(message){message.textContent=status.message;message.className='app-update-result '+appUpdateStatusClass(status);}
     if(apply){apply.disabled=!status.ready;apply.hidden=!status.ready;}

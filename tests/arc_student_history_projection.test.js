@@ -22,5 +22,33 @@ await test('private Behavior appears only in explicitly authorized instructor St
 await test('same timestamps use deterministic tie ordering without asserting chronology',async()=>{let f=fixture(),one=await f.adapter.project({studentId:'s1',day:'2026-10-11',mode:'general-class'}),two=await f.adapter.project({studentId:'s1',day:'2026-10-11',mode:'general-class'});assert.deepEqual(one.items.map(x=>x.historyItemId),two.items.map(x=>x.historyItemId));let tied=one.items.filter(x=>x.timestamp==='2026-10-05T10:00:00Z');assert(tied.length>3);assert(tied.every(x=>x.chronologyWithinTimestamp==='not asserted'&&x.simultaneousGroupKey==='2026-10-05T10:00:00Z'))});
 await test('reload projection is identical and creates no duplicated or mutated owning records',async()=>{let f=fixture(),before=JSON.stringify(Object.fromEntries(Object.entries(f.storage._maps).map(([k,v])=>[k,Array.from(v.entries())]))),one=await f.adapter.project({studentId:'s1',day:'2026-10-11',mode:'instructor-student',instructorAuthorized:true}),reopened=History.create({authorityState:'V8_ISOLATED_VERIFICATION',databaseName:History.isolatedDatabaseName,storage:f.storage,academicProjection:Academic}),two=await reopened.project({studentId:'s1',day:'2026-10-11',mode:'instructor-student',instructorAuthorized:true}),after=JSON.stringify(Object.fromEntries(Object.entries(f.storage._maps).map(([k,v])=>[k,Array.from(v.entries())])));assert.deepEqual(two,one);assert.equal(after,before);assert.equal(one.sourceRecordCount,one.items.length);assert.equal(one.persistedHistory,false)});
 await test('normal ARC retains accepted Student History UI through V7-only adapter',()=>{let html=fs.readFileSync('index.html','utf8');assert(html.includes('Enrollment History'));assert(html.includes('Recent History'));assert(html.includes('ArcStudentHistoryProjection.create({ authorityState: "V7_ONLY" })'))});
+await test('Attendance history binds stored school date, exact same-day obligation and historical placement, with no writes',async()=>{
+ let f=fixture(),put=f.put,db=f.storage,base={studentId:'s1',enrollmentId:'e1',lifecycle:'active',status:'Present',chainRevision:1};
+ put(S.semesters,{semesterId:'sem2',schoolYearId:'y1',startDate:'2027-01-04',endDate:'2027-06-30',lifecycle:'active'});
+ put(S.scheduleAssignments,{scheduleAssignmentId:'a-fall',enrollmentId:'e1',sectionId:'sec1',effectiveFrom:'2026-10-10',effectiveTo:'2026-12-11',lifecycle:'ended'});
+ put(S.scheduleAssignments,{scheduleAssignmentId:'a-z-p7',enrollmentId:'e1',sectionId:'sec2',effectiveFrom:'2027-01-04',effectiveTo:null,lifecycle:'active'});
+ put(S.scheduleAssignments,{scheduleAssignmentId:'a-a-p5',enrollmentId:'e1',sectionId:'sec1',effectiveFrom:'2027-01-04',effectiveTo:null,lifecycle:'active'});
+ // Existing fixture has an unrelated sec2 assignment starting October 10. Bound it before the new term.
+ let earlier=db._maps[S.scheduleAssignments].get('a-new');earlier.effectiveTo='2026-12-11';earlier.lifecycle='ended';
+ for(const [id,sec,sem,from,to,p] of [['fall-p3','sec1','sem1','2026-10-10','2026-12-11','3'],['spring-p5','sec1','sem2','2027-01-04','2027-06-30','5'],['spring-p7','sec2','sem2','2027-01-04','2027-06-30','7']])db._maps[S.infrastructure].set(id,{id,authorityType:'section-placement',sectionId:sec,schoolYearId:'y1',semesterId:sem,effectiveFrom:from,effectiveTo:to,periodCode:p,lifecycle:'active'});
+ const add=(id,sec,day,at,aid,pl,sem,period,extra={})=>put(S.attendanceRecords,{...base,attendanceRecordId:id,sectionId:sec,schoolDate:day,recordedAt:at,scheduleAssignmentId:aid,effectiveContext:{sectionPlacementId:pl,semesterId:sem,periodCode:period},...extra});
+ add('fall','sec1','2026-12-11','2026-12-12T02:00:00Z','a-fall','fall-p3','sem1','3',{status:'Tardy'});
+ add('corrected','sec1','2026-12-11','2027-01-04T17:30:00Z','a-fall','fall-p3','sem1','3',{supersedesAttendanceRecordId:'fall',chainRevision:2});
+ add('p5','sec1','2027-01-04','2027-01-04T17:30:00Z','a-a-p5','spring-p5','sem2','5');
+ add('p7','sec2','2027-01-04','2027-01-04T17:30:00Z','a-z-p7','spring-p7','sem2','7');
+ add('wrong','sec1','2027-01-04','2027-01-04T17:30:00Z','a-z-p7','spring-p7','sem2','7');
+ add('no-class','sec2','2027-01-04','2027-01-04T17:30:00Z',null,'spring-p7','sem2','7',{status:'No Class',adminContext:{authorized:true}});
+ let legacy={...base,attendanceRecordId:'legacy',sectionId:'sec1',schoolDate:'2027-01-04',recordedAt:'2027-01-05T02:00:00Z'};put(S.attendanceRecords,legacy);
+ const snapshot=()=>JSON.stringify(Object.fromEntries(Object.entries(db._maps).map(([k,v])=>[k,[...v.entries()]]))),before=snapshot();
+ const output=await f.adapter.project({studentId:'s1',day:'2027-01-04',mode:'general-class'}),by=id=>output.items.find(x=>x.source.recordId===id);
+ for(const [id,day,assignment,placement,period] of [['fall','2026-12-11','a-fall','fall-p3','3'],['corrected','2026-12-11','a-fall','fall-p3','3'],['p5','2027-01-04','a-a-p5','spring-p5','5'],['p7','2027-01-04','a-z-p7','spring-p7','7'],['legacy','2027-01-04','a-a-p5','spring-p5','5']]){
+  let x=by(id);assert.equal(x.schoolDate,day,id);assert.equal(x.academicContext.scheduleAssignmentId,assignment,id);assert.equal(x.academicContext.sectionPlacementId,placement,id);assert.equal(x.academicContext.periodCode,period,id);
+ }
+ assert.equal(by('corrected').timestamp,'2027-01-04T17:30:00Z');assert.equal(by('corrected').timeKind,'recorded');assert.equal(by('fall').currentTruth,false);assert.equal(by('corrected').lineage.supersedesRecordId,'fall');
+ assert.equal(by('wrong').academicContext.scheduleAssignmentId,null);assert.equal(by('wrong').academicContext.sectionPlacementId,null);assert.equal(by('no-class').academicContext.scheduleAssignmentId,null);assert.equal(by('no-class').academicContext.periodCode,'7');assert.equal(snapshot(),before);
+ // Multiple same-Section legacy candidate assignments must not be guessed.
+ put(S.scheduleAssignments,{scheduleAssignmentId:'a-second-p5',enrollmentId:'e1',sectionId:'sec1',effectiveFrom:'2027-01-04',effectiveTo:null,lifecycle:'active'});
+ const p=await f.adapter.project({studentId:'s1',day:'2027-01-04',mode:'general-class'});assert.equal(p.items.find(x=>x.source.recordId==='legacy').academicContext.scheduleAssignmentId,null);
+});
 if(!process.exitCode)console.log(`\n${pass}/${total} ARC Stage 14 P10A unified Student History tests passed.`);
 })();

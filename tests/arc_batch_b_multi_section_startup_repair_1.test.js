@@ -6,7 +6,7 @@ const source=html.slice(start,end)+'\nthis.batchBContext=batchBContext;';
 let pass=0,total=0;
 function test(name,fn){total++;try{fn();pass++;console.log('PASS',name)}catch(error){console.error('FAIL',name,error);process.exitCode=1}}
 function context(students,selectedSectionId,scopeForStudent){
-  const owner={scopeForStudent,selectedSection:selectedSectionId?{sectionId:selectedSectionId}:null};
+  const owner={students:students.map(s=>({studentId:s.id,student:{lifecycle:s.archived?"archived":"active"}})),scopeForStudent:(id,sectionId)=>{const scope=scopeForStudent(id,sectionId);return scope?{...scope,enrollmentId:"en-"+id}:null},selectedSection:selectedSectionId?{sectionId:selectedSectionId}:null};
   const sandbox={batchBAuthorityActive:()=>true,batchBAuthorityRuntime:{gradingPeriodId:'gp2',gradebookPolicyVersionId:'policy',gradingPeriod:{startDate:'2026-10-20'}},academicConsumerProjection:day=>{assert.equal(day,"2026-11-11");return owner;},batchAAuthorityRuntime:{projectionCache:{get:()=>{throw Error("A historical Batch A screen must not select today\u0027s Batch B scopes");}}},allStudents:()=>students,dateKey:()=> '2026-11-11'};
   vm.runInNewContext(source,sandbox);
   return JSON.parse(JSON.stringify(sandbox.batchBContext()));
@@ -26,10 +26,14 @@ test('selected Section with zero Students does not erase program-wide Batch B st
 });
 test('missing P4 scope is not fabricated or assigned to the selected Section',()=>{
   const result=context([{id:'valid'},{id:'missing'}],'wt-p1',(id,sectionId)=>id==='valid'&&(!sectionId||sectionId==='wt-p1')?{sectionId:'wt-p1'}:null);
-  assert.equal(result.sectionIdsByStudent.valid,'wt-p1');
+  assert.deepEqual(result.studentIds,['valid']);assert.equal(result.sectionIdsByStudent.valid,'wt-p1');
   assert.equal(Object.prototype.hasOwnProperty.call(result.sectionIdsByStudent,'missing'),false);
 });
-test('health acknowledgement remains after academic startup in initialization order',()=>{
+test('no active semester or placement leaves all identities intact and Batch B current cohort empty',()=>{
+  const students=[{id:'returning'},{id:'future'},{id:'archived',archived:true}],before=JSON.stringify(students);
+  const result=context(students,null,()=>null);
+  assert.deepEqual(result.studentIds,[]);assert.deepEqual(result.sectionIdsByStudent,{});assert.equal(JSON.stringify(students),before);
+});test('health acknowledgement remains after academic startup in initialization order',()=>{
   const init=html.slice(html.indexOf('async function initializeArcApplication'),html.indexOf('function renderAcademicRecoveryState'));
   assert(init.indexOf('resolveAcademicAuthorityBeforeStartup')>=0);
   assert(init.indexOf('markApplicationHealthy')>init.indexOf('resolveAcademicAuthorityBeforeStartup'));

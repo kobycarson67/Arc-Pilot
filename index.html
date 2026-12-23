@@ -652,8 +652,14 @@ function batchBContext() {
     if (!batchBAuthorityActive() || !batchBAuthorityRuntime) return {};
     // Attendance can leave Batch A projected on a historical day. Match Batch B's reload day,
     // not the last rendered Batch A context, when resolving each student's Section.
-    const day=dateKey(), owner=academicConsumerProjection(day), selectedSectionId=(owner.selectedSection||{}).sectionId||null, studentIds=allStudents().filter(x => !x.archived).map(x => x.id), sectionIdsByStudent={};
-    studentIds.forEach(studentId=>{const selected=selectedSectionId&&owner&&owner.scopeForStudent(studentId,selectedSectionId),effective=selected||(owner&&owner.scopeForStudent(studentId));if(effective)sectionIdsByStudent[studentId]=effective.sectionId;});
+    const day=dateKey(), owner=academicConsumerProjection(day), selectedSectionId=(owner.selectedSection||{}).sectionId||null, studentIds=[], sectionIdsByStudent={};
+    // Permanent Student identity and History survive a break, drop, or future placement.
+    // Only current dated enrollment/Section scopes belong in the current Batch B projection.
+    owner.students.forEach(context=>{
+        if(!context.student||context.student.lifecycle!=="active")return;
+        const studentId=context.studentId,selected=selectedSectionId&&owner.scopeForStudent(studentId,selectedSectionId),effective=selected||owner.scopeForStudent(studentId);
+        if(effective&&effective.enrollmentId&&effective.sectionId){studentIds.push(studentId);sectionIdsByStudent[studentId]=effective.sectionId;}
+    });
     return { day, schoolDate: day, selectedSectionId, sectionIdsByStudent, studentIds, instructorAuthorized: true, includeHistory: true, gradingPeriodId: batchBAuthorityRuntime.gradingPeriodId, gradebookPolicyVersionId: batchBAuthorityRuntime.gradebookPolicyVersionId, workplaceStartDate:batchBAuthorityRuntime.gradingPeriod&&batchBAuthorityRuntime.gradingPeriod.startDate||dateKey(), workplaceEndDate:dateKey() };
 }
 async function refreshBatchBProjection() {
@@ -932,13 +938,25 @@ const RESTORABLE_VIEWS = ["main", "students-directory", "roster", "forecast", "b
 const RESTORABLE_STUDENT_TABS = ["summary", "competencies", "attendance", "workplace", "behavior", "projects", "technical", "photos", "grades", "openshop", "history"];
 function navigationContextStorageKey() { return ArcTitaniumShell.navigationContextKey(NAV_CONTEXT_KEY, simulationActive()); }
 function persistNavigationContext() { try { sessionStorage.setItem(navigationContextStorageKey(), JSON.stringify({ view: RESTORABLE_VIEWS.includes(navCurrentView) ? navCurrentView : "main", sectionId: state.activeSectionId || "", studentId: current ? current.id : "", studentTab: RESTORABLE_STUDENT_TABS.includes(tab) ? tab : "summary", studentOpen: !!(current && document.getElementById("modal") && document.getElementById("modal").classList.contains("show")) })); } catch (e) { } }
-function restoreNavigationContext() { let saved; try { saved = JSON.parse(sessionStorage.getItem(navigationContextStorageKey()) || "null"); } catch (e) { return false; } if (!saved || !RESTORABLE_VIEWS.includes(saved.view)) return false; let sec = state.sections.find(x => x.id === saved.sectionId); if (sec) { state.activeSectionId = sec.id; state.course = sec.course; } if (saved.view === "main") renderMainMenu(); else navRender(saved.view); if (saved.studentOpen && saved.studentId) { let student = allStudents().find(x => x.id === saved.studentId); if (student) { current = student; tab = RESTORABLE_STUDENT_TABS.includes(saved.studentTab) ? saved.studentTab : "summary"; document.getElementById("modal").classList.add("show"); renderModal(); updateNavigationBar(`${navViewLabel(navCurrentView)} › ${student.name}`); } } return true; }
+function restoreNavigationContext() { let saved; try { saved = JSON.parse(sessionStorage.getItem(navigationContextStorageKey()) || "null"); } catch (e) { return false; } if (!saved || !RESTORABLE_VIEWS.includes(saved.view)) return false; let sec = state.sections.find(x => x.id === saved.sectionId); if (sec) { state.activeSectionId = sec.id; state.course = sec.course; } if (academicAuthorityMode === "V8_AUTHORITATIVE" && !simulationScenarioAuthorityActive() && !activeSection()) return false; if (saved.view === "main") renderMainMenu(); else navRender(saved.view); if (saved.studentOpen && saved.studentId) { let student = allStudents().find(x => x.id === saved.studentId); if (student && (academicAuthorityMode !== "V8_AUTHORITATIVE" || simulationScenarioAuthorityActive() || academicConsumerProjection().scopeForStudent(student.id,activeSection()?.id))) { current = student; tab = RESTORABLE_STUDENT_TABS.includes(saved.studentTab) ? saved.studentTab : "summary"; document.getElementById("modal").classList.add("show"); renderModal(); updateNavigationBar(`${navViewLabel(navCurrentView)} › ${student.name}`); } } return true; }
 function setStudentTab(next) { if (!RESTORABLE_STUDENT_TABS.includes(next)) return; tab = next; renderModal(); }
 function simulationActive() { return simulationManager.active(); }
 function simulationScenarioAuthorityActive() { return !!simulationActive(); }
 function batchAAuthorityActive() { return !simulationScenarioAuthorityActive() && batchAAuthorityMode === "V8_AUTHORITATIVE" && !!batchAAuthorityRuntime; }
 function batchBAuthorityActive() { return !simulationScenarioAuthorityActive() && batchBAuthorityMode === "V8_AUTHORITATIVE" && !!batchBAuthorityRuntime; }
-function save() { state.schemaVersion = CURRENT_SCHEMA_VERSION; validateCurrentStateShape(state); if (simulationActive()) { simulationManager.saveActive(state); return true; } if (!["V7_ONLY", "V8_AUTHORITATIVE"].includes(academicAuthorityStartupState)) throw Object.assign(new Error("Academic authority must be resolved before ARC can persist normal state."), { code: "ACADEMIC_AUTHORITY_UNRESOLVED" }); let persisted = academicAuthorityMode === "V8_AUTHORITATIVE" ? academicAuthorityRuntime.activationOwner.protectLegacySave(state) : state,result=persistentStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));if(typeof markAutomaticOneDriveChange==='function')markAutomaticOneDriveChange('classroom-change');return result; }
+function save() {
+    state.schemaVersion = CURRENT_SCHEMA_VERSION;
+    if (simulationActive()) { validateCurrentStateShape(state); simulationManager.saveActive(state); return true; }
+    if (!["V7_ONLY", "V8_AUTHORITATIVE"].includes(academicAuthorityStartupState)) throw Object.assign(new Error("Academic authority must be resolved before ARC can persist normal state."), { code: "ACADEMIC_AUTHORITY_UNRESOLVED" });
+    // A valid authoritative view can have no current semester/Section between terms.
+    // Validate the actual protected legacy payload, not this transient dated compatibility view.
+    if(academicAuthorityMode==="V8_AUTHORITATIVE"&&(!academicAuthorityRuntime||!ArcAcademicAuthorityActivation.isVerifiedGate(academicAuthorityRuntime.activationGate)))throw new Error("Verified academic authority is required before saving.");
+    let persisted = academicAuthorityMode === "V8_AUTHORITATIVE" ? academicAuthorityRuntime.activationOwner.protectLegacySave(state) : state;
+    validateCurrentStateShape(persisted);
+    const result=persistentStorage.setItem(STORAGE_KEY,JSON.stringify(persisted));
+    if(typeof markAutomaticOneDriveChange==='function')markAutomaticOneDriveChange('classroom-change');
+    return result;
+}
 function students() { let sec = activeSection(); return sec ? sectionStudents(sec.id) : []; }
 function ensureProjectLibrary() {
     if (!state.projectLibrary)

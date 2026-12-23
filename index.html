@@ -883,7 +883,7 @@ function periodTimeLabelFor(period, d = new Date()) { let plan = dayPlan(d); if 
 function currentScheduleContext(now = new Date()) { ensureScheduleModel(); let plan = dayPlan(now); if (plan.dayType !== "school")
     return { kind: "off", label: dayTypeLabel(plan.dayType), time: plan.scheduleId ? bellSchedule(plan.scheduleId).name : "No Instruction", plan }; let min = now.getHours() * 60 + now.getMinutes(), times = bellSchedule(plan.scheduleId).times, ordered = [1, 2, 3, 4, 5, 6, 7].map(period => (Object.assign({ period }, times[period]))).filter(x => x.start && x.end); for (let x of ordered) {
     let a = timeMinutes(x.start), b = timeMinutes(x.end);
-    if (min >= a && min <= b)
+    if (min >= a && min < b)
         return { kind: x.period === state.planningPeriod ? "planning" : "class", period: x.period, label: x.period === state.planningPeriod ? "Planning Period" : `${x.period}${ordinal(x.period)} Period`, time: periodTimeLabelFor(x.period, now), plan };
 } let next = ordered.find(x => timeMinutes(x.start) > min); if (next)
     return { kind: "next", period: next.period, label: next.period === state.planningPeriod ? "Planning Period" : `${next.period}${ordinal(next.period)} Period`, time: periodTimeLabelFor(next.period, now), plan }; return { kind: "between", label: bellSchedule(plan.scheduleId).name, time: instructionModeLabel(plan.instructionMode), plan }; }
@@ -893,7 +893,7 @@ function notificationDueLabel(n) { if (n.timingType === "planning")
     return `Before ${n.period}${ordinal(n.period)} Period • ${periodTimeLabel(n.period)}`; if (n.dueAt)
     return new Date(n.dueAt).toLocaleString(); return "Today"; }
 function notificationGroup(n) { let now = new Date(), ctx = currentScheduleContext(now); if (n.timingType === "planning" && (ctx === null || ctx === void 0 ? void 0 : ctx.kind) === "planning")
-    return "Now / Current Class"; if (n.timingType === "period" && (ctx === null || ctx === void 0 ? void 0 : ctx.period) === n.period)
+    return "Now / Current Class"; if (n.timingType === "period" && ctx && (ctx.kind === "class" || ctx.kind === "planning") && ctx.period === n.period)
     return "Now / Current Class"; if (n.timingType === "period" && (ctx === null || ctx === void 0 ? void 0 : ctx.kind) === "next" && ctx.period === n.period)
     return "Before Next Class"; if (n.timingType === "planning")
     return "Planning Period"; if (n.dueAt && new Date(n.dueAt).toDateString() !== now.toDateString())
@@ -5576,7 +5576,7 @@ function refreshArcTime(now) {
     if (cleanup) cleanup.hidden = !period || period.kind !== "cleanup";
     if (navCurrentView !== "main") return period && period.nextDelay;
     let card = document.getElementById("dashboardCurrentClass"), todayPanel = document.getElementById("dashboardToday"); if (!card || !todayPanel) return period && period.nextDelay;
-    let currentClass = ArcTitaniumShell.currentClass(state, ctx);
+    let currentClass = null; if (ctx.kind === "class") { const academicContext=academicConsumerProjection(dateKey(now),ctx.period); currentClass=projectionSectionRecord(academicContext.currentSection,academicContext.currentSectionContext); }
     let signature = [dateKey(now), plan.dayType, plan.scheduleId, plan.instructionMode, ctx.kind, ctx.period || "", currentClass ? currentClass.id : ""].join("|");
     if (card.dataset.timeSignature === signature) return period && period.nextDelay;
     card.innerHTML = dashboardCurrentCardHtml(currentClass, ctx); todayPanel.innerHTML = dashboardTodayHtml(now, plan, currentClass); card.dataset.timeSignature = signature;

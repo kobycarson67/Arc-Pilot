@@ -124,10 +124,12 @@ test('authoritative schedule handles bell transition, Planning and no-school wit
   const context = {state:{activeSectionId:'selected',planningPeriod:2,sections:[{id:'first',period:1},{id:'third',period:3}]},ensureScheduleModel(){},dayPlan(){return context.plan;},bellSchedule(){return {name:'Regular',times:{1:{start:'10:00',end:'10:20'},2:{start:'10:21',end:'10:40'},3:{start:'10:41',end:'11:00'}}};},periodTimeLabelFor(){return 'Period time';},timeMinutes(v){const [h,m]=v.split(':').map(Number);return h*60+m;},ordinal(n){return n===1?'st':n===2?'nd':'rd';},dayTypeLabel(){return 'No School';},instructionModeLabel(){return 'Regular';}};
   vm.createContext(context); vm.runInContext(source,context);
   context.plan={dayType:'school',scheduleId:'regular',instructionMode:'regular'};
-  let before=context.currentScheduleContext(new Date('2026-09-22T10:20:00'));
+  let before=context.currentScheduleContext(new Date('2026-09-22T10:19:59'));
+  let gap=context.currentScheduleContext(new Date('2026-09-22T10:20:00'));
   let planning=context.currentScheduleContext(new Date('2026-09-22T10:21:00'));
   let after=context.currentScheduleContext(new Date('2026-09-22T10:41:00'));
   assert.equal(before.kind,'class'); assert.equal(before.period,1);
+  assert.equal(gap.kind,'next'); assert.equal(gap.period,2); assert.equal(Shell.currentClass(context.state,gap),null);
   assert.equal(planning.kind,'planning');
   assert.equal(after.kind,'class'); assert.equal(after.period,3);
   assert.equal(Shell.currentClass(context.state,before).id,'first');
@@ -141,7 +143,7 @@ test('authoritative schedule handles bell transition, Planning and no-school wit
 test('Dashboard and clock refresh on wake and date rollover without changing selected class', () => {
   const source = html.slice(html.indexOf('function refreshArcTime(now)'),html.indexOf('const arcTimeController'));
   const elements = {arcHeaderClock:{textContent:'',dateTime:''},arcCleanupBanner:{hidden:true},dashboardCurrentClass:{dataset:{},innerHTML:''},dashboardToday:{innerHTML:''}};
-  const context = {document:{getElementById:id => elements[id]},navCurrentView:'main',state:{activeSectionId:'selected',sections:[{id:'first',period:1},{id:'third',period:3}]},ArcTimeLifecycle:Time,ArcTitaniumShell:Shell,dateKey:date => date.toISOString().slice(0,10),dayPlan:date => ({dayType:date.getUTCDate()===23?'no_school':'school',scheduleId:'regular',instructionMode:'regular'}),currentScheduleContext:date => date.getUTCDate()===23?{kind:'off',label:'No School'}:{kind:'class',period:date.getUTCHours()===10?1:3},bellTimesForResolvedDayPlan:plan => plan.dayType==='school'?{1:{end:'11:00'},3:{end:'12:00'}}:{},dashboardCurrentCardHtml:(section,ctx) => section?section.id:ctx.kind,dashboardTodayHtml:(date,plan) => date.getUTCDate()+' '+plan.dayType};
+  const context = {document:{getElementById:id => elements[id]},navCurrentView:'main',state:{activeSectionId:'selected',sections:[{id:'first',period:1},{id:'third',period:3}]},ArcTimeLifecycle:Time,ArcTitaniumShell:Shell,academicConsumerProjection:(day,period)=>({currentSection:context.state.sections.find(x=>x.period===period)||null,currentSectionContext:{periodCode:period}}),projectionSectionRecord:section=>section,dateKey:date => date.toISOString().slice(0,10),dayPlan:date => ({dayType:date.getUTCDate()===23?'no_school':'school',scheduleId:'regular',instructionMode:'regular'}),currentScheduleContext:date => date.getUTCDate()===23?{kind:'off',label:'No School'}:{kind:'class',period:date.getUTCHours()===10?1:3},bellTimesForResolvedDayPlan:plan => plan.dayType==='school'?{1:{end:'11:00'},3:{end:'12:00'}}:{},dashboardCurrentCardHtml:(section,ctx) => section?section.id:ctx.kind,dashboardTodayHtml:(date,plan) => date.getUTCDate()+' '+plan.dayType};
   vm.createContext(context); vm.runInContext(source,context);
   context.refreshArcTime(new Date('2026-09-22T10:59:00Z'));
   assert.equal(elements.dashboardCurrentClass.innerHTML,'first');

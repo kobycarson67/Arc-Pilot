@@ -4481,15 +4481,49 @@ function openProject(i) {
     let p = current.projects[i];
     if (!p.rubric)
         p.rubric = {};
+    const protectedNote=batchAAuthorityActive(), noteProject=p._authority&&p._authority.project, noteEditable=protectedNote&&noteProject&&noteProject.lifecycle==="active"&&noteProject.workflowState!=="Finalized"&&!String(noteProject.workflowState).startsWith("Closed");
     let sc = projectScore(p);
     let body = `<button class="btn" onclick="renderModal()">← Back to Projects</button><h2>${p.name}</h2>
  <div class="card"><div class="small">Current Project Score</div><div class="big">${sc == null ? "—" : sc.toFixed(1) + "%"}</div><p class="small">Only rated areas are included until the rubric is complete. Every tap autosaves.</p></div>
  ${projectRubricAreas().map(r => `<details><summary><span>${r.name}<br><span class="small">${batchAAuthorityActive() ? "One of four authoritative Project criteria" : r.weight + "% of project grade"}</span></span><span class="pill">${p.rubric[r.id] ? p.rubric[r.id] + " " + ratingNames[p.rubric[r.id]] : "Not Rated"}</span></summary>
  <div class="detail"><div class="rates">${[1, 2, 3, 4].map(n => `<div class="rate ${p.rubric[r.id] === n ? "sel" : ""}"><button onclick="setProjectRating(${i},'${r.id}',${n})">${n} — ${ratingNames[n]}</button><small>${r.levels[n]}</small></div>`).join("")}</div>
  <div style="margin-top:8px"><button class="btn" onclick="clearProjectRating(${i},'${r.id}')">Not Rated / Clear</button></div></div></details>`).join("")}
- <div class="card"><h3>Quick Project Note</h3><textarea id="projectNote" oninput="autosaveProjectNote(${i})" style="width:100%;min-height:80px;padding:8px;border:1px solid #d6dde6;border-radius:8px">${p.notes || ""}</textarea><p class="small">Autosaves as you type.</p></div>`;
+ <div class="card"><h3>Quick Project Note</h3><textarea id="projectNote" ${protectedNote?(noteEditable?"":"readonly"):`oninput="autosaveProjectNote(${i})"`} style="width:100%;min-height:80px;padding:8px;border:1px solid #d6dde6;border-radius:8px">${escapePhotoText(p.notes || "")}</textarea>${protectedNote?(noteEditable?`<button type="button" id="projectNoteSave" class="btn primary">Save Note</button><p id="projectNoteStatus" class="small" aria-live="polite">Save when finished typing.</p>`:`<p class="small">This closed project note is read-only.</p>`):`<p class="small">Autosaves as you type.</p>`}</div>`;
     document.getElementById("modalBody").innerHTML = body;
+    if(noteEditable)bindProtectedProjectNote(noteProject);
 }
+
+const protectedProjectNotesInFlight=new Set();
+function bindProtectedProjectNote(p){
+    const input=document.getElementById("projectNote"),button=document.getElementById("projectNoteSave"),status=document.getElementById("projectNoteStatus");
+    if(!input||!button||!status||!current||!activeSection())return;
+    const ref={studentId:current.id,sectionId:activeSection().id,schoolDate:dateKey(),projectId:p.projectId,studentActivityId:p.studentActivityId,enrollmentId:p.enrollmentId};
+    let savedText=input.value,noteRevision=p.noteRevision===undefined?0:p.noteRevision,blocked=false;
+    const sameEditor=()=>input.isConnected&&document.getElementById("projectNote")===input&&current&&current.id===ref.studentId&&(activeSection()||{}).id===ref.sectionId&&dateKey()===ref.schoolDate&&batchAAuthorityActive()&&(current.projects||[]).some(x=>x._authority&&x._authority.project&&x._authority.project.projectId===ref.projectId&&x._authority.project.studentActivityId===ref.studentActivityId&&x._authority.project.enrollmentId===ref.enrollmentId);
+    input.addEventListener("input",()=>{if(!button.disabled&&!blocked)status.textContent=input.value===savedText?"No unsaved changes.":"Unsaved changes. Save when finished typing.";});
+    button.addEventListener("click",async()=>{
+        if(blocked||protectedProjectNotesInFlight.has(ref.projectId))return;
+        if(!sameEditor()){status.textContent="Project context changed. Reopen this project before saving.";return;}
+        const note=input.value;
+        if(note===savedText){status.textContent="No unsaved changes.";return;}
+        protectedProjectNotesInFlight.add(ref.projectId);button.disabled=true;status.textContent="Saving note…";
+        let result;
+        try {
+            result=await projectTechnicalAuthorityAdapter.runV8("project-note",Object.assign({},ref,{note,expectedNoteRevision:noteRevision}));
+            noteRevision=result.noteRevision;savedText=result.note;
+            if(sameEditor())status.textContent=input.value===savedText?"Note saved.":"Note saved. New edits are not yet saved.";
+        } catch(error) {
+            blocked=true;if(sameEditor())status.textContent="Save was not confirmed. Copy any unsaved text and reopen the project before retrying. "+(error.message||String(error));
+        }
+        if(result)try{
+            await refreshBatchAProjection();
+            if(sameEditor())current=batchAAuthorityRuntime.projectionCache.get().overlayStudent(current);
+        }catch(error){blocked=true;if(sameEditor())status.textContent="Note saved, but the display did not refresh. Reopen ARC before another save.";}
+        protectedProjectNotesInFlight.delete(ref.projectId);
+        if(sameEditor())button.disabled=blocked;
+    });
+}
+
 function setProjectRating(i, id, n) {
     let p = current.projects[i];
     if (!p.rubric)
@@ -5531,7 +5565,7 @@ async function p6RouteAuthoritative(name, args) {
     if (name === "setStudentProjectNeed") { payload = batchAProjectPayload(args[1]); return routeProjectTechnicalAuthority("project-need", Object.assign(payload, { need: args[2], occurredAt: now, actor: "Instructor", note: "Normal ARC instructor update" })); }
     if (name === "setStudentProjectStage") { payload=batchAProjectPayload(args[1]);let op=await projectTechnicalAuthorityAdapter.runV8("project-projection",payload),stage=(payload&&((current.projects||[]).find(x=>x.id===args[1])||{}).stages||[]).find(x=>x.id===args[2]);if(!stage)throw new Error("Exact Project stage is required.");return routeProjectTechnicalAuthority("project-checkpoint",Object.assign(payload,{buildId:op.studentProject.activeBuild.buildId,checkpointCode:stage.id,eventType:"Entered",occurredAt:now,actor:"Instructor"})); }
     if (name === "setProjectRating" || name === "clearProjectRating") { item=current&&current.projects[args[0]];payload=batchAProjectPayload(item&&item.id);if(!item)throw new Error("Exact Project is required.");let values=Object.assign({},item.rubric||{}),id=args[1];values[id]=name==="clearProjectRating"?0:(values[id]===args[2]?0:args[2]);let map={measurement:"measurement_accuracy",fabrication:"fit_up_fabrication",welding:"welding_quality",finish:"workmanship_finished_quality"},criteria=Object.keys(map).map(k=>({criterionCode:map[k],score:ratingPct[values[k]]||0,applicable:!!values[k]})),prior=item._authority&&item._authority.rubric;return routeProjectTechnicalAuthority("project-rubric",Object.assign(payload,{criteria,rubricVersion:"project-rubric-v1",status:"Finalized",finalizedAt:now,finalizedBy:"Instructor",supersedesRubricAssessmentId:prior&&prior.rubricAssessmentId,correctionReason:prior?"Instructor updated the normal ARC Project rubric.":""})); }
-    if (name === "autosaveProjectNote") { item=current&&current.projects[args[0]];payload=batchAProjectPayload(item&&item.id);return routeProjectTechnicalAuthority("project-need",Object.assign(payload,{need:item.currentNeed||"Ready to Work",occurredAt:now,actor:"Instructor",note:(document.getElementById("projectNote")||{}).value||""})); }
+    if (name === "autosaveProjectNote") throw new Error("Protected Project notes require the explicit Save Note control.");
     if (name === "setProjectStatus") { item=current&&current.projects[args[0]];payload=batchAProjectPayload(item&&item.id);let target={in_progress:"In Progress",ready:"Ready for Final Assessment",absent:"Paused — Completion Opportunity Preserved",NE:"Closed — Insufficient Project Evidence"}[args[1]];if(args[1]==="completed"){if(item.workflowState!=="Ready for Final Assessment")throw new Error("Mark the Project ready before finalizing it.");return routeProjectTechnicalAuthority("project-finalize",Object.assign(payload,{expectedProjectRevision:item._authority.project.revision}));}if(!target)throw new Error("Unsupported Project status.");return routeProjectTechnicalAuthority("project-workflow",Object.assign(payload,{workflowState:target,context:{reason:"Normal ARC instructor status update"}})); }
     if (name === "applyProjectCheckpointAction") { payload = batchAProjectPayload(args[0]); item = (current.projects || []).find(x => x.id === args[0]); let op = await projectTechnicalAuthorityAdapter.runV8("project-projection", payload), map = { start: "Started", ready: "Ready for Review", verify: "Verified", reopen: "Reopened", needs_work: "Needs More Work" }, eventType = map[args[1]]; if (!eventType) throw new Error("Unsupported checkpoint action."); return routeProjectTechnicalAuthority("project-checkpoint", Object.assign(payload, { buildId: op.studentProject.activeBuild.buildId, checkpointCode: args[2] || (op.studentProject.currentCheckpoint && op.studentProject.currentCheckpoint.code), eventType, occurredAt: now, actor: "Instructor" })); }
     throw Object.assign(new Error("This Project/Technical action has no approved Batch A v8 command."), { code: "BATCH_A_ACTION_UNSUPPORTED", action: name });

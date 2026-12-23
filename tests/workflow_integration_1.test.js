@@ -53,7 +53,7 @@ test('deep links reuse exact student, assignment, checkpoint and competency IDs'
   assert.match(html,/function viewStudentCompetency\(studentId, code\)/);
   assert.match(html,/function openKnownStudentProject\(studentId, assignmentId, checkpointId/);
   assert.doesNotMatch(html.slice(html.indexOf('function openKnownStudentProject('),html.indexOf('function showProjectOperations(')),/showProjectCheckpointDetails|showProjectOperations|showAssignedProjectInfo|openProject/);
-  assert.match(html,/classForecastOpenStudent\('\$\{item\.studentId\}','\$\{assignmentId \|\| ""\}','\$\{checkpointId\}','\$\{stageId\}'\)/);
+  assert.match(html,/classForecastOpenStudent\('\$\{item\.studentId\}','\$\{assignmentId \|\| ""\}','\$\{checkpointId\}','\$\{stageId\}','\$\{sec\.id\}','\$\{day\}'\)/);
   assert.match(html,/function fastRosterNeedHtml[\s\S]*?openStudentProjectAssigner/);
   assert.match(html,/function openStudentProjectAssigner\(studentId\) \{ openStudent\(studentId\); tab = "projects"; renderModal\(\); showProjectAssigner\(\); \}/);
 });
@@ -62,7 +62,7 @@ test('known project navigation stops at the exact assignment card without openin
   const source = html.slice(html.indexOf('function openKnownStudentProject('),html.indexOf('function showProjectOperations('));
   const project = {id:'pa_2',name:'Exact Build',checkpoints:[{id:'cp_3',status:'ready_for_review'}]}, student = {id:'stu_1',projects:[project]};
   const calls = [], classes = new Set(), target = {getAttribute:() => 'pa_2',scrollIntoView:() => calls.push('scroll'),classList:{add:x=>classes.add(x),remove:x=>classes.delete(x)}};
-  const context = {allStudents:() => [student],openStudent:id => calls.push('student:'+id),renderModal:() => calls.push('projects'),document:{querySelectorAll:() => [target]},setTimeout:fn=>fn(),tab:''};
+  const context = {batchAAuthorityActive:()=>false,allStudents:() => [student],openStudent:id => calls.push('student:'+id),renderModal:() => calls.push('projects'),document:{querySelectorAll:() => [target]},setTimeout:fn=>fn(),tab:''};
   vm.createContext(context); vm.runInContext(source,context);
   context.openKnownStudentProject('stu_1','pa_2','cp_3','fit_up');
   assert.deepEqual(calls,['student:stu_1','projects','scroll']);

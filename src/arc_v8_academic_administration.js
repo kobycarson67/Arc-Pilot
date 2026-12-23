@@ -54,8 +54,8 @@
       var targetRows=rows.filter(function(r){return r.lifecycle==='active'&&r.schoolYearId===target.schoolYearId&&r.effectiveFrom<=target.endDate&&(!r.effectiveTo||r.effectiveTo>=target.startDate);});
       var targetPlanning=planning.filter(function(r){return r.lifecycle==='active'&&r.schoolYearId===target.schoolYearId&&r.effectiveFrom<=target.endDate&&(!r.effectiveTo||r.effectiveTo>=target.startDate);});
       var year=years.find(function(y){return y.schoolYearId===target.schoolYearId;});
-      var weekly=modes.filter(function(r){return r.lifecycle==='active'&&r.isDefault&&r.effectiveFrom<=target.startDate&&(!r.effectiveTo||r.effectiveTo>=target.endDate);});
-      pairs.push({source:outgoing,target:{semesterId:target.semesterId,schoolYearId:target.schoolYearId,schoolYearLabel:year.label,label:target.label,startDate:target.startDate,endDate:target.endDate},targetConfigured:targetRows.length>0||targetPlanning.length>0,weeklyConfigured:weekly.length===1});
+      var overlappingWeekly=modes.filter(function(r){return r.lifecycle==='active'&&r.isDefault&&r.effectiveFrom<=target.endDate&&(!r.effectiveTo||r.effectiveTo>=target.startDate);}),weekly=overlappingWeekly.filter(function(r){return r.effectiveFrom<=target.startDate&&(!r.effectiveTo||r.effectiveTo>=target.endDate);});
+      pairs.push({source:outgoing,target:{semesterId:target.semesterId,schoolYearId:target.schoolYearId,schoolYearLabel:year.label,label:target.label,startDate:target.startDate,endDate:target.endDate},targetConfigured:targetRows.length>0||targetPlanning.length>0,weeklyConfigured:weekly.length===1&&overlappingWeekly.length===1,weeklyPartial:overlappingWeekly.length>0&&!(weekly.length===1&&overlappingWeekly.length===1)});
     }
     return pairs;
   }

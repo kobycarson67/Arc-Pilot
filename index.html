@@ -4787,7 +4787,7 @@ function classTechnicalOccurrences(sec,roster) {
         const scope=p.scopeForStudent(st.id,sec.id);if(!scope)continue;
         for(const rec of st.tech||[]){
             const auth=rec._authority,sa=auth&&auth.studentActivity,a=sa&&assignments.get(sa.assignmentId),def=auth&&auth.definition,v=auth&&auth.version;
-            if(!a||!sa||!def||!v||a.sectionId!==sec.id||a.versionId!==sa.versionId||v.versionId!==sa.versionId||v.definitionId!==def.definitionId||sa.studentId!==st.id||sa.enrollmentId!==scope.enrollmentId||sa.lifecycle!=="active"||a.lifecycle!=="active"||sa.assignmentState!=="active"||!["Technical Assignment","Test"].includes(def.type)||!/^\d{4}-\d{2}-\d{2}$/.test(a.assignedDate))continue;
+            if(!a||!sa||!def||!v||a.sectionId!==sec.id||a.versionId!==sa.versionId||v.versionId!==sa.versionId||v.definitionId!==def.definitionId||sa.studentId!==st.id||sa.enrollmentId!==scope.enrollmentId||!scope.courseId||!(def.courseIds||[]).includes(scope.courseId)||sa.lifecycle!=="active"||a.lifecycle!=="active"||sa.assignmentState!=="active"||!["Technical Assignment","Test"].includes(def.type)||!/^\d{4}-\d{2}-\d{2}$/.test(a.assignedDate))continue;
             const id=JSON.stringify([sec.id,a.versionId,a.assignedDate,a.occurrenceKey&&a.occurrenceKey===sa.occurrenceKey?a.occurrenceKey:a.assignmentId]);
             if(!groups.has(id))groups.set(id,{id,versionId:a.versionId,title:v.titleSnapshot||rec.name||def.title,type:def.type,pointsPossible:rec.pointsPossible,date:a.assignedDate,standard:rec.standard,daySpecific:rec.daySpecific,label:a.occurrenceLabel||a.sessionKey||"",byStudent:new Map()});
             const rs=groups.get(id).byStudent;rs.set(st.id,rs.has(st.id)?null:rec);
@@ -5525,7 +5525,7 @@ async function p6RouteAuthoritative(name, args) {
         const occurrence=classTechnicalOccurrences(section,roster).find(x=>x.id===ref.occurrenceId),entry=occurrence&&occurrence.byStudent.get(student.id),sa=entry&&entry._authority&&entry._authority.studentActivity;
         if(!sa||sa.studentActivityId!==ref.studentActivityId||sa.assignmentId!==ref.assignmentId||sa.enrollmentId!==ref.enrollmentId||sa.revision!==ref.revision)throw new Error("Assigned work changed. Reopen the exact occurrence before grading.");
         const earned=(document.getElementById("classTechEarned_"+student.id)||{}).value,status=name==="saveClassTechStatus"?((document.getElementById("classTechStatus_"+student.id)||{}).value||entry.status):(earned===""?(entry.status||"assigned"):"completed");
-        return saveTechnicalAndRefresh(student,entry,status,earned,entry.pointsPossible,()=>{if(navCurrentView==="technical"&&(activeSection()||{}).id===ref.sectionId&&dateKey()===ref.schoolDate)renderTechnicalScoring();});
+        return saveTechnicalAndRefresh(student,entry,status,earned,entry.pointsPossible,()=>{if(navCurrentView==="technical"&&(activeSection()||{}).id===ref.sectionId&&dateKey()===ref.schoolDate&&window.activeTechnicalAssessmentId===ref.occurrenceId)renderTechnicalScoring();});
     }
 
     if (name === "setStudentProjectNeed") { payload = batchAProjectPayload(args[1]); return routeProjectTechnicalAuthority("project-need", Object.assign(payload, { need: args[2], occurredAt: now, actor: "Instructor", note: "Normal ARC instructor update" })); }

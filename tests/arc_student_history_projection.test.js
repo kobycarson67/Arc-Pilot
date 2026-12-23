@@ -50,5 +50,20 @@ await test('Attendance history binds stored school date, exact same-day obligati
  put(S.scheduleAssignments,{scheduleAssignmentId:'a-second-p5',enrollmentId:'e1',sectionId:'sec1',effectiveFrom:'2027-01-04',effectiveTo:null,lifecycle:'active'});
  const p=await f.adapter.project({studentId:'s1',day:'2027-01-04',mode:'general-class'});assert.equal(p.items.find(x=>x.source.recordId==='legacy').academicContext.scheduleAssignmentId,null);
 });
+await test('Pass History preserves canonical departure, actual return and exact academic obligation',async()=>{
+ let f=fixture(),db=f.storage,put=f.put,day='2026-10-05';
+ put(S.scheduleAssignments,{scheduleAssignmentId:'z-other-period',enrollmentId:'e1',sectionId:'sec2',effectiveFrom:'2026-10-01',effectiveTo:'2026-10-09',lifecycle:'ended'});
+ db._maps[S.infrastructure].set('pass-placement',{id:'pass-placement',authorityType:'section-placement',sectionId:'sec1',schoolYearId:'y1',semesterId:'sem1',periodCode:'1',effectiveFrom:'2026-08-01',effectiveTo:'2026-10-09',lifecycle:'active'});
+ const base={studentId:'s1',enrollmentId:'e1',sectionId:'sec1',scheduledSessionId:'1',schoolDate:day,reasonLabel:'Office',leftAt:'2026-10-05T19:05:00Z',createdAt:'2026-10-05T19:10:00Z',context:{sectionPlacementId:'pass-placement',sectionEndAt:'2026-10-05T19:15:00Z'},lifecycle:'active'};
+ put(S.passEvents,{...base,passEventId:'canonical-late',returnedAt:'2026-10-05T19:19:00Z',openState:'closed'});
+ put(S.passEvents,{...base,passEventId:'canonical-open',returnedAt:null,openState:'open'});
+ put(S.passEvents,{...base,passEventId:'canonical-zero',returnedAt:base.leftAt,openState:'closed'});
+ put(S.passEvents,{...base,passEventId:'bad-context',context:{sectionPlacementId:'unrelated'},returnedAt:'2026-10-05T19:19:00Z'});
+ const snapshot=()=>JSON.stringify(Object.fromEntries(Object.entries(db._maps).map(([k,v])=>[k,[...v.entries()]]))),before=snapshot();
+ let p=await f.adapter.project({studentId:'s1',day:'2026-10-11',mode:'general-class'}),by=id=>p.items.find(x=>x.source.recordId===id);
+ let x=by('canonical-late');assert.equal(x.timestamp,base.leftAt);assert.equal(x.timeField,'leftAt');assert.equal(x.recordedAt,base.createdAt);assert.equal(x.schoolDate,day);assert.equal(x.passDurationMinutes,14);assert.equal(x.record.returnedAt,'2026-10-05T19:19:00Z');assert.equal(x.academicContext.scheduleAssignmentId,'a-old');assert.equal(x.academicContext.sectionPlacementId,'pass-placement');assert.equal(x.academicContext.periodCode,'1');assert.equal(by('canonical-open').passDurationMinutes,null);assert.equal(by('canonical-open').record.returnedAt,null);assert.equal(by('canonical-zero').passDurationMinutes,0);assert.equal(by('bad-context').academicContext.sectionPlacementId,null);assert.equal(by('pass1').passDurationMinutes,12);assert.equal(by('pass1').timeField,'outAt');assert.equal(snapshot(),before);
+ put(S.scheduleAssignments,{scheduleAssignmentId:'a-ambiguous',enrollmentId:'e1',sectionId:'sec1',effectiveFrom:'2026-10-01',effectiveTo:'2026-10-09',lifecycle:'ended'});
+ p=await f.adapter.project({studentId:'s1',day:'2026-10-11',mode:'general-class'});assert.equal(p.items.find(x=>x.source.recordId==='canonical-late').academicContext.scheduleAssignmentId,null);
+});
 if(!process.exitCode)console.log(`\n${pass}/${total} ARC Stage 14 P10A unified Student History tests passed.`);
 })();

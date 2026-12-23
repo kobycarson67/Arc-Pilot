@@ -53,7 +53,7 @@ test('deep links reuse exact student, assignment, checkpoint and competency IDs'
   assert.match(html,/function viewStudentCompetency\(studentId, code\)/);
   assert.match(html,/function openKnownStudentProject\(studentId, assignmentId, checkpointId/);
   assert.doesNotMatch(html.slice(html.indexOf('function openKnownStudentProject('),html.indexOf('function showProjectOperations(')),/showProjectCheckpointDetails|showProjectOperations|showAssignedProjectInfo|openProject/);
-  assert.match(html,/classForecastOpenStudent\('\$\{item\.studentId\}','\$\{assignmentId \|\| ""\}','\$\{checkpointId\}','\$\{stageId\}','\$\{sec\.id\}','\$\{day\}'\)/);
+  assert.match(html,/classForecastOpenStudent\('\$\{item\.studentId\}','\$\{assignmentId\s*\|\|\s*""\}','\$\{checkpointId\}','\$\{stageId\}','\$\{sec\.id\}','\$\{day\}'\)/);
   assert.match(html,/function fastRosterNeedHtml[\s\S]*?openStudentProjectAssigner/);
   assert.match(html,/function openStudentProjectAssigner\(studentId\) \{ openStudent\(studentId\); tab = "projects"; renderModal\(\); showProjectAssigner\(\); \}/);
 });

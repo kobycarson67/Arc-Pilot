@@ -38,7 +38,7 @@
   }
   function eligibleLiveActivityRows(student,section,day){
     var scope=student&&student._arcCurrentWorkScope;
-    if(!student||student.archived||!scope||!scope.enrollmentId||!scope.courseId||scope.sectionId!==section.id||scope.day!==day)return [];
+    if(!student||student.archived||!scope||!scope.enrollmentId||!scope.courseId||!section||scope.sectionId!==section.id||scope.day!==day)return [];
     return arr(student.tech).filter(function(row){
       var a=row&&row._authority,sa=a&&a.studentActivity,definition=a&&a.definition,assignment=a&&a.assignment,version=a&&a.version;
       return sa&&definition&&assignment&&version&&sa.studentId===student.id&&sa.enrollmentId===scope.enrollmentId
@@ -54,11 +54,16 @@
         revision:sa.revision,assignmentSectionId:a.assignment.sectionId,live:true,sectionId:scope.sectionId,visitId:scope.visitId||null};
     }).sort(function(a,b){return a.date.localeCompare(b.date)||a.key.localeCompare(b.key);});
   }
-  function liveAssignedActivityFor(student,section,day){
-    var rows=eligibleLiveActivityRows(student,section,day);
+  function summarizeLiveActivity(rows,reviewOnly){
     if(!rows.length)return null;
     var first=rows[0],review=rows.some(function(x){return x.workflowState==='Pending Instructor Review';});
-    return Object.assign({},first,{options:rows,review:review,label:rows.length>1?(rows.length+' current activities'+(review?' • Review needed':'')):first.type+' '+first.workflowState,title:rows.length>1?'Choose an assigned activity':first.title});
+    return Object.assign({},first,{options:rows,review:review,reviewOnly:!!reviewOnly,label:rows.length>1?(rows.length+' current activities'+(review?' • Review needed':'')):first.type+' '+first.workflowState,title:rows.length>1?'Choose an assigned activity':first.title});
+  }
+  function liveAssignedActivityFor(student,section,day){
+    return summarizeLiveActivity(eligibleLiveActivityRows(student,section,day),false);
+  }
+  function pendingLiveReview(activity){
+    return activity&&activity.live?summarizeLiveActivity(arr(activity.options).filter(function(x){return x.workflowState==='Pending Instructor Review';}),true):null;
   }
   function currentActivityFor(state,student,section,day,fictional){
     return fictional?assignedActivityFor(state,student,section,day):liveAssignedActivityFor(student,section,day);
@@ -66,7 +71,8 @@
   function needFor(student,activity){
     var project=activeProject(student),need=project?(project.currentNeed||'Ready to Work'):'Needs Next Project';
     if(!project&&activity)return {project:null,activity:activity,need:activity.live?activity.label:activity.type+' Assigned',actionable:!!activity.review};
-    return {project:project,need:need,actionable:need!=='Ready to Work'};
+    var review=project?pendingLiveReview(activity):null;
+    return {project:project,activity:review,projectNeed:project?need:null,need:review&&need==='Ready to Work'?review.label:need,actionable:need!=='Ready to Work'||!!review};
   }
   function nextUniversalCheckpoint(project){
     if(!ProjectCheckpoints.hasCheckpointData(project))return null;
@@ -88,14 +94,15 @@
     if(!project)return {studentId:student.id,studentName:student.name,project:null,next:{kind:'next_project',label:'Next Project Requirement',detail:'No active project is assigned.'}};
     var next=nextUniversalCheckpoint(project),definition=arr(definitions).find(function(item){return item.id===project.templateId;});
     if(!next)next=nextDefinedStage(project,definition);
-    return next?{studentId:student.id,studentName:student.name,project:project,next:next}:null;
+    if(next)return {studentId:student.id,studentName:student.name,project:project,activity:activity||null,next:next};
+    return activity?{studentId:student.id,studentName:student.name,project:project,activity:activity,next:{kind:'assigned_activity',label:activity.label,detail:activity.title}}:null;
   }
   function build(input){
     input=input||{};
     var state=input.state||{},section=input.section||{},day=text(input.day),students=arr(input.students),definitions=arr(input.definitions),positions=[];
     students.forEach(function(student){
       var visitor=student._physicalPresence==='temporary_shop_visitor',attendance=visitor?'supplemental':attendanceStatus(state,student.id,section.id,day),context=needFor(student,currentActivityFor(state,student,section,day,input.fictional===true)),place=student._authoritativeBooth?{id:student._authoritativeBooth.boothId,name:student._authoritativeBooth.displayName||student._authoritativeBooth.code||'Booth',assignment:student._authoritativeBoothAssignment}:booth(state,student.id,section.id,day);
-      positions.push({studentId:student.id,studentName:student.name,attendance:attendance,present:visitor||isPresent(attendance),temporaryVisitor:visitor,project:context.project,activity:context.activity||null,need:context.need,actionable:context.actionable,booth:place});
+      positions.push({studentId:student.id,studentName:student.name,attendance:attendance,present:visitor||isPresent(attendance),temporaryVisitor:visitor,project:context.project,activity:context.activity||null,projectNeed:context.projectNeed||null,need:context.need,actionable:context.actionable,booth:place});
     });
     var needs=positions.filter(function(item){return item.actionable;});
     var occupied={};positions.forEach(function(item){if(item.booth)occupied[item.booth.id]=true;});
@@ -106,5 +113,5 @@
       positions:positions
     };
   }
-  return {ACTIONABLE_NEEDS:ACTIONABLE_NEEDS,attendanceStatus:attendanceStatus,isPresent:isPresent,assignedActivityFor:assignedActivityFor,eligibleLiveActivityRows:eligibleLiveActivityRows,liveAssignedActivityFor:liveAssignedActivityFor,currentActivityFor:currentActivityFor,eligibleAssignedActivityRows:eligibleAssignedActivityRows,needFor:needFor,nextUniversalCheckpoint:nextUniversalCheckpoint,nextDefinedStage:nextDefinedStage,upNextFor:upNextFor,build:build};
+  return {ACTIONABLE_NEEDS:ACTIONABLE_NEEDS,attendanceStatus:attendanceStatus,isPresent:isPresent,assignedActivityFor:assignedActivityFor,eligibleLiveActivityRows:eligibleLiveActivityRows,liveAssignedActivityFor:liveAssignedActivityFor,pendingLiveReview:pendingLiveReview,currentActivityFor:currentActivityFor,eligibleAssignedActivityRows:eligibleAssignedActivityRows,needFor:needFor,nextUniversalCheckpoint:nextUniversalCheckpoint,nextDefinedStage:nextDefinedStage,upNextFor:upNextFor,build:build};
 }));

@@ -3380,14 +3380,14 @@ function openFictionalWorkCue(button){
 function currentActivityCueButton(activity,section,day,view,label,roster=false){
     if(!activity.live)return fictionalWorkCueButton(activity,section,day,view,label,roster);
     if(activity.visitId)return '<div class="small">'+label+'<br>Record progress from the visitor’s home class.</div>';
-    const data={studentId:activity.studentId,enrollmentId:activity.enrollmentId,sectionId:section.id,day,view,origin:ownedActivityOrigin(),visitId:activity.visitId||null,options:activity.options.map(x=>({key:x.key,revision:x.revision}))};
-    return '<button class="btn'+(roster?' roster-need-button':'')+'" data-live-work="'+escapePhotoText(JSON.stringify(data))+'" onclick="openLiveWorkCue(this)">'+label+'</button>';
+    const data={studentId:activity.studentId,enrollmentId:activity.enrollmentId,sectionId:section.id,day,view,origin:ownedActivityOrigin(),visitId:activity.visitId||null,reviewOnly:activity.reviewOnly===true,options:activity.options.map(x=>({key:x.key,revision:x.revision}))};
+    return '<button class="btn'+(roster?' roster-need-button'+(activity.review?' need-attention':''):'')+'" data-live-work="'+escapePhotoText(JSON.stringify(data))+'" onclick="openLiveWorkCue(this)">'+label+'</button>';
 }
 function recheckLiveWorkCue(cue){
     const sec=activeSection();
     if(requireOwnedActivityOrigin(cue.origin)||!batchAAuthorityActive()||!sec||sec.id!==cue.sectionId||dateKey()!==cue.day||navCurrentView!==cue.view)throw new Error('The class or work context changed. Reopen the current roster.');
-    const student=fastRosterPhysicalPresence(sec).students.find(x=>x.id===cue.studentId),work=ArcClassForecast.liveAssignedActivityFor(student,sec,cue.day);
-    if(!work||ArcProjectBank.primaryCurrentWork(student)||work.enrollmentId!==cue.enrollmentId||work.visitId!==cue.visitId||JSON.stringify(work.options.map(x=>({key:x.key,revision:x.revision})))!==JSON.stringify(cue.options))throw new Error('Assigned work changed. Reopen the current roster or Forecast.');
+    const student=fastRosterPhysicalPresence(sec).students.find(x=>x.id===cue.studentId),allWork=ArcClassForecast.liveAssignedActivityFor(student,sec,cue.day),work=cue.reviewOnly===true?ArcClassForecast.pendingLiveReview(allWork):allWork;
+    if(!work||(cue.reviewOnly!==true&&ArcProjectBank.primaryCurrentWork(student))||work.enrollmentId!==cue.enrollmentId||work.visitId!==cue.visitId||JSON.stringify(work.options.map(x=>({key:x.key,revision:x.revision})))!==JSON.stringify(cue.options))throw new Error('Assigned work changed. Reopen the current roster or Forecast.');
     return {student,work};
 }
 function openExactLiveWork(cue,key){
@@ -3420,9 +3420,12 @@ function repaintLiveWorkReturn(cue){
         (cue.view==='forecast'?renderClassForecast:renderRoster)({preserveTransientUi:true});
 }
 function fastRosterNeedHtml(student,section=activeSection()) {
-    const day=dateKey(),work=!ArcProjectBank.primaryCurrentWork(student)&&section?ArcClassForecast.currentActivityFor(state,student,section,day,fictionalAssignmentSupported()):null;
-    if(work)return currentActivityCueButton(work,section,day,'roster','<b>'+escapePhotoText(work.live?work.label:work.type+' Assigned')+'</b><span class="roster-stage">'+escapePhotoText(work.title)+'</span>',true);
-    let project = ArcProjectBank.primaryCurrentWork(student), need = project ? (project.currentNeed || "Ready to Work") : "Needs Next Project", attention = need !== "Ready to Work"; return `<button class="btn roster-need-button ${attention ? "need-attention" : ""}" onclick="${project ? `openKnownStudentProject('${student.id}','${project.id}','','','${(student._arcCurrentWorkScope||{}).sectionId||''}','${(student._arcCurrentWorkScope||{}).day||''}')` : `openStudentProjectAssigner('${student.id}')`}"><b>${escapePhotoText(need)}</b><span class="roster-stage">${attention ? "Tap to update" : "Operational status"}</span></button>`; }
+    const day=dateKey(),project=ArcProjectBank.primaryCurrentWork(student),allWork=section?ArcClassForecast.currentActivityFor(state,student,section,day,fictionalAssignmentSupported()):null,work=project?ArcClassForecast.pendingLiveReview(allWork):allWork;
+    const activityCue=work?currentActivityCueButton(work,section,day,'roster','<b>'+escapePhotoText(work.live?work.label:work.type+' Assigned')+'</b><span class="roster-stage">'+escapePhotoText(work.title)+'</span>',true):'';
+    if(!project&&work)return activityCue;
+    let need = project ? (project.currentNeed || "Ready to Work") : "Needs Next Project", attention = need !== "Ready to Work"; const projectCue=`<button class="btn roster-need-button ${attention ? "need-attention" : ""}" onclick="${project ? `openKnownStudentProject('${student.id}','${project.id}','','','${(student._arcCurrentWorkScope||{}).sectionId||''}','${(student._arcCurrentWorkScope||{}).day||''}')` : `openStudentProjectAssigner('${student.id}')`}"><b>${escapePhotoText(need)}</b><span class="roster-stage">${attention ? "Tap to update" : "Operational status"}</span></button>`;
+    return work?'<div style="display:grid;gap:5px">'+projectCue+activityCue+'</div>':projectCue;
+}
 function openStudentProjectAssigner(studentId) { openStudent(studentId); tab = "projects"; renderModal(); showProjectAssigner(); }
 function openKnownStudentProject(studentId, assignmentId, checkpointId = "", stageId = "", expectedSectionId = "", expectedDay = "") {
     if (batchAAuthorityActive()) {
@@ -3703,9 +3706,19 @@ function lessonPlanbookHtml(l) {
 function classForecastProjectLabel(project) { return project ? (project.name || project.projectTitleSnapshot || "Project") : "No active project"; }
 function classForecastOpenStudent(studentId, assignmentId, checkpointId = "", stageId = "", expectedSectionId = "", expectedDay = "") { if (!assignmentId) { openStudentProjectAssigner(studentId); return; } openKnownStudentProject(studentId, assignmentId, checkpointId, stageId, expectedSectionId, expectedDay); }
 function classForecastEntryHtml(item, includeAction, section = activeSection(), day = dateKey()) {
-    let project = item.activity ? item.activity.title : classForecastProjectLabel(item.project), checkpoint = item.activity ? item.activity.type : item.project ? (item.project.currentStageName || "Assigned") : "Needs next project", booth = item.booth ? item.booth.name : "No booth assigned";
-    let assignmentId = item.project && item.project.id, activityAction=item.activity&&includeAction?currentActivityCueButton(item.activity,section,day,'forecast','Open Activity'):null, ready = item.project && ArcProjectCheckpoints.hasCheckpointData(item.project) ? ArcProjectCheckpoints.viewForProject(item.project).checkpoints.find(row => row.status === "ready_for_review") : null;
-    return `<div class="entryrow"><div><b>${escapePhotoText(item.studentName)}</b>${item.temporaryVisitor?' <span class="pill warn">Temporary visitor</span>':''}<br><span class="small">${escapePhotoText(project)} • ${escapePhotoText(checkpoint)} • ${escapePhotoText(booth)}</span></div><div><b>${escapePhotoText(item.need)}</b>${includeAction ? activityAction?'<br>'+activityAction:`<br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId || ""}','${ready ? ready.id : ""}','','${(section||{}).id||''}','${day}')">${assignmentId ? "Open Exact Project" : "Assign Next Project"}</button>` : ""}</div></div>`;
+    let project = item.project ? classForecastProjectLabel(item.project) : item.activity ? item.activity.title : "No active project", checkpoint = item.project ? (item.project.currentStageName || "Assigned") : item.activity ? item.activity.type : "Needs next project", booth = item.booth ? item.booth.name : "No booth assigned";
+    let assignmentId = item.project && item.project.id, ready = item.project && ArcProjectCheckpoints.hasCheckpointData(item.project) ? ArcProjectCheckpoints.viewForProject(item.project).checkpoints.find(row => row.status === "ready_for_review") : null;
+    let projectAction=includeAction&&(item.project||!item.activity)?`<br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId || ""}','${ready ? ready.id : ""}','','${(section||{}).id||''}','${day}')">${assignmentId ? "Open Exact Project" : "Assign Next Project"}</button>`:"";
+    let activityAction=item.activity&&includeAction?'<br>'+currentActivityCueButton(item.activity,section,day,'forecast',item.activity.reviewOnly?'Open Activity Review':'Open Activity'):"";
+    let extra=item.project&&item.activity?'<br><span class="small">'+escapePhotoText(item.activity.label)+' - '+escapePhotoText(item.activity.title)+'</span>':"";
+    return `<div class="entryrow"><div><b>${escapePhotoText(item.studentName)}</b>${item.temporaryVisitor?' <span class="pill warn">Temporary visitor</span>':''}<br><span class="small">${escapePhotoText(project)} · ${escapePhotoText(checkpoint)} · ${escapePhotoText(booth)}</span>${extra}</div><div><b>${escapePhotoText(item.need)}</b>${projectAction}${activityAction}</div></div>`;
+}
+function classForecastNextEntryHtml(item,sec,day){
+    let assignmentId=item.project&&item.project.id,checkpointId=item.next.checkpointId||"",stageId=item.next.stageId||"";
+    let projectNext=item.next.kind!=='assigned_activity',projectAction=projectNext||item.project?`<br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId||""}','${checkpointId}','${stageId}','${sec.id}','${day}')">${assignmentId?"Open Project":"Assign Next Project"}</button>`:"";
+    let activityAction=item.activity?'<br>'+currentActivityCueButton(item.activity,sec,day,'forecast',item.activity.reviewOnly?'Open Activity Review':'Open Activity'):"";
+    let additional=item.activity&&projectNext?'<br><b>'+escapePhotoText(item.activity.label)+'</b><br><span class="small">'+escapePhotoText(item.activity.title)+'</span>':"";
+    return `<div class="entryrow"><div><span class="pill">Up Next - ${escapePhotoText(item.next.label)}</span> <b>${escapePhotoText(item.studentName)}</b>${item.project?'<br><span class="small">'+escapePhotoText(classForecastProjectLabel(item.project))+'</span>':''}</div><div><b>${escapePhotoText(item.next.detail)}</b>${projectAction}${additional}${activityAction}</div></div>`;
 }
 function renderClassForecast(options = {}) {
     ensureBoothModel(); closeExpiredBoothAssignments(); ensureProjectBank();
@@ -3714,7 +3727,7 @@ function renderClassForecast(options = {}) {
     navMark("forecast", navViewLabel("forecast"), options);
     let pulse = forecast.pulse;
     let needs = forecast.needs.length ? forecast.needs.map(item => classForecastEntryHtml(item, true, sec, day)).join("") : `<p class="small">No current instructor-action needs are recorded.</p>`;
-    let upNext = forecast.upNext.length ? forecast.upNext.map(item => { if(item.activity)return '<div class="entryrow"><div><span class="pill">Up Next — '+escapePhotoText(item.next.label)+'</span> <b>'+escapePhotoText(item.studentName)+'</b></div><div><b>'+escapePhotoText(item.next.detail)+'</b><br>'+currentActivityCueButton(item.activity,sec,day,'forecast','Open Activity')+'</div></div>'; let assignmentId = item.project && item.project.id, checkpointId = item.next.checkpointId || "", stageId = item.next.stageId || ""; return `<div class="entryrow"><div><span class="pill">Up Next — ${escapePhotoText(item.next.label)}</span> <b>${escapePhotoText(item.studentName)}</b><br><span class="small">${escapePhotoText(classForecastProjectLabel(item.project))}</span></div><div><b>${escapePhotoText(item.next.detail)}</b><br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId || ""}','${checkpointId}','${stageId}','${sec.id}','${day}')">${assignmentId ? "Open Project" : "Assign Next Project"}</button></div></div>`; }).join("") : `<p class="small">No preparation-significant next steps are defined in current work.</p>`;
+    let upNext = forecast.upNext.length ? forecast.upNext.map(item => classForecastNextEntryHtml(item,sec,day)).join("") : `<p class="small">No preparation-significant next steps are defined in current work.</p>`;
     let boothGroups = {};
     forecast.positions.filter(item => item.booth).forEach(item => { if (!boothGroups[item.booth.id]) boothGroups[item.booth.id] = { booth: item.booth, students: [] }; boothGroups[item.booth.id].students.push(item); });
     let occupied = Object.keys(boothGroups).map(id => { let group = boothGroups[id]; return `<div class="card"><h3>${escapePhotoText(group.booth.name)}</h3>${group.students.map(item => classForecastEntryHtml(item, false)).join("")}</div>`; }).join("");
@@ -3723,8 +3736,8 @@ function renderClassForecast(options = {}) {
     document.getElementById("app").innerHTML = `<button class="btn" onclick="renderRoster()">← Fast Roster</button><div class="row"><div><h2>${sec.period}${ordinal(sec.period)} Period — Class Forecast</h2><div class="small">${escapePhotoText(sec.name)} • factual preparation view from current ARC records</div></div><button class="btn" onclick="renderPacingPlanner('${sec.course}','${sec.id}')">Instruction Pacing</button></div>
     <div class="card"><p class="small"><b>Class Forecast:</b> What should I be prepared for? This view shows recorded facts and defined workflow steps. Temporary visitors appear as physical shop presence without becoming host-class Enrollment or Attendance. <b>Up Next is not a prediction that work will happen today.</b></p></div>
     <section><h3>1. Class Pulse</h3><div class="grid"><div class="card"><div class="small">Present</div><div class="big">${pulse.present}</div><div class="small">of ${pulse.totalStudents}; passes do not change attendance</div></div><div class="card"><div class="small">Working / Active Project</div><div class="big">${pulse.working}</div></div><div class="card"><div class="small">Need You Now</div><div class="big">${pulse.needYouNow}</div></div><div class="card"><div class="small">Active Booths</div><div class="big">${pulse.activeBooths}</div></div></div></section>
-    <section><h3>2. Needs You Now</h3><div class="card"><p class="small">Current instructor actions derived from the same project and need records used by Fast Roster. Ready to Work is intentionally excluded.</p>${needs}</div></section>
-    <section><h3>3. Up Next</h3><div class="card"><p class="small">The next defined preparation-significant workflow requirement from each student's current project or other assigned work, not a claim about when the student will reach it.</p>${upNext}</div></section>
+    <section><h3>2. Needs You Now</h3><div class="card"><p class="small">Current instructor actions derived from the same project and assigned work records used by Fast Roster. Ready to Work is intentionally excluded. Pending reviews remain visible alongside a primary project.</p>${needs}</div></section>
+    <section><h3>3. Up Next</h3><div class="card"><p class="small">The next defined preparation-significant workflow requirement from each student's current project and any other pending reviews, not a claim about when the student will reach it.</p>${upNext}</div></section>
     <section><h3>4. Shop Position</h3><p class="small">Current booth groups with primary project, current checkpoint/stage, and current need. Fast Roster remains the detailed student-by-student shop-floor view.</p>${occupied || `<div class="card"><p class="small">No active booth assignments are recorded for this class.</p></div>`}${unassignedHtml}</section>`;
 }
 function teachingTipsHtml(lesson) {

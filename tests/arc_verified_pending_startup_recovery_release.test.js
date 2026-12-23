@@ -165,7 +165,7 @@ assert.equal(visitorRead('sw.js').replaceAll(reportQuery+visitorSuffix,reportQue
 for(const source of ['src/arc_runtime_release_transport.js','src/arc_update_release_distribution.js','src/arc_v8_storage.js'])assert.equal(visitorRead(source),reportRead(source),source);
 console.log('PASS prior shop visitor candidate identity and unchanged transport/storage schemas');
 
-const checkoutRead=f=>fs.readFileSync(f,'utf8'),checkoutBuild=build(checkoutRead('app-build.js')),checkoutSuffix='-same-day-shop-checkout-atomic-1';
+const checkoutRead=f=>cp.execFileSync('git',['show','871f28f8725992dfd706687c8b08c63bfc6c04d7:'+f],{encoding:'utf8'}),checkoutBuild=build(checkoutRead('app-build.js')),checkoutSuffix='-same-day-shop-checkout-atomic-1';
 assert.equal(checkoutBuild.build,visitorBuild.build+checkoutSuffix);
 assert.equal(checkoutBuild.shell,visitorBuild.shell+checkoutSuffix);
 assert.equal(checkoutBuild.currentBuildLabel,'same-day-shop-checkout-atomic-1');
@@ -180,3 +180,20 @@ assert.equal(checkoutRead('sw.js').split('\n')[0].split(visitorQuery+checkoutSuf
 assert.equal(checkoutRead('sw.js').replaceAll(visitorQuery+checkoutSuffix,visitorQuery),visitorRead('sw.js'));
 for(const source of ['src/arc_runtime_release_transport.js','src/arc_update_release_distribution.js','src/arc_v8_storage.js'])assert.equal(checkoutRead(source),visitorRead(source),source);
 console.log('PASS same-day shop checkout candidate identity and unchanged transport/storage schemas');
+
+{
+const frozenRead=f=>cp.execFileSync('git',['show','ef314f40610369d400ecdfca97d8e9c02071669d:'+f],{encoding:'utf8'}),frozenBuild=build(frozenRead('app-build.js')),currentRead=f=>fs.readFileSync(f,'utf8'),candidateBuild=build(currentRead('app-build.js')),candidateSuffix='-january-startup-recovery-1';
+assert.equal(candidateBuild.build,frozenBuild.build+candidateSuffix);
+assert.equal(candidateBuild.shell,frozenBuild.shell+candidateSuffix);
+assert.equal(candidateBuild.currentBuildLabel,'january-startup-recovery-1');
+assert.equal(candidateBuild.releasePredecessorId,'arc-release-sha256:1db93cddb04a47def1a28e6d849b1c017d393588ceff471017733e16e3ef3111');
+assert.deepEqual(Array.from(candidateBuild.releaseCompatibleBaseIds),['arc-release-sha256:52537efeacc5a8e751b0be60f0f5ba647df26b530d97bfbbd85090c3a28e0a06']);
+assert.equal(candidateBuild.releaseReviewerAuthority,frozenBuild.releaseReviewerAuthority);
+assert.equal(candidateBuild.releaseEvidenceEndpoint,frozenBuild.releaseEvidenceEndpoint);
+const candidateContract=JSON.parse(currentRead(f)),frozenContract=JSON.parse(frozenRead(f));assert.equal(candidateContract.buildIdentity,candidateBuild.build);
+assert.deepEqual({...candidateContract,buildIdentity:frozenContract.buildIdentity},frozenContract);
+assert.equal(currentRead('sw.js').split(candidateSuffix).length-1,5);
+assert.equal(currentRead('sw.js').replaceAll(candidateSuffix,''),frozenRead('sw.js'));
+for(const path of ['src/arc_runtime_release_transport.js','src/arc_update_release_distribution.js','src/arc_v8_storage.js'])assert.equal(currentRead(path),frozenRead(path),path);
+console.log('PASS January startup candidate preserves independently reviewed exact updater transport, rollback bases and storage.');
+}

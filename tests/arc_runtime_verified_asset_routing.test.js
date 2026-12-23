@@ -10,10 +10,10 @@ const DISCOVERED=Generator.discoverClosure(process.cwd(),CONTRACT);
 const REVIEWED=DISCOVERED.reviewedNonAuthority.slice().sort();
 
 class FakeResponse{
-  constructor(bytes,options={}){this.bytes=Buffer.from(bytes);this.ok=options.ok!==false;this.status=options.status||200;this.redirected=!!options.redirected;this.url=options.url||'';}
+  constructor(bytes,options={}){this.bytes=Buffer.from(bytes);this.body=this.bytes;this.headers=new Headers(options.headers||{});this.ok=options.ok!==false;this.status=options.status||200;this.redirected=!!options.redirected;this.url=options.url||'';}
   async text(){return this.bytes.toString('utf8')}
   async arrayBuffer(){return this.bytes.buffer.slice(this.bytes.byteOffset,this.bytes.byteOffset+this.bytes.byteLength)}
-  clone(){return new FakeResponse(this.bytes,{ok:this.ok,status:this.status,redirected:this.redirected,url:this.url})}
+  clone(){return new FakeResponse(this.bytes,{ok:this.ok,status:this.status,redirected:this.redirected,url:this.url,headers:this.headers})}
 }
 function keyOf(value){let raw=typeof value==='string'?value:value.url;let url=new URL(raw,SCOPE);return url.pathname.replace(new URL(SCOPE).pathname,'').replace(/^\//,'');}
 class MemoryCache{
@@ -29,7 +29,7 @@ class MemoryCaches{
 }
 function fixture(options={}){
   const handlers={},caches=options.caches||new MemoryCaches(),network=[],writes=[],coordinatorCalls=[],bootstrapCalls=[];
-  const context={URL,Response,Request,Set,AbortController,setTimeout,clearTimeout,console,caches};
+  const context={URL,Response,Request,Headers,Set,AbortController,setTimeout,clearTimeout,console,caches};
   context.self={ARC_BUILD:{shell:'repair-1',build:CONTRACT.buildIdentity,releaseEvidenceEndpoint:'https://evidence.invalid/channel.json',releaseEvidenceRepositoryPath:'/kobycarson67/Arc-Pilot/'},location:{origin:ORIGIN,hostname:'arc.invalid',href:SCOPE+'sw.js'},registration:Object.assign({scope:SCOPE,waiting:null,active:null},options.registration||{}),clients:{claim:async()=>{}},skipWaiting:async()=>{},addEventListener:(name,handler)=>{handlers[name]=handler}};
   context.importScripts=()=>{};
   context.self.ArcRuntimeProvenance={};context.self.ArcServiceWorkerClosure={};
@@ -58,10 +58,10 @@ await test('Repair-03 every reviewed non-authority asset returns exact offline b
   for(const path of REVIEWED){let response=await f.request(path+'?revision=offline');assert.equal(response.status,200,path);assert.equal(await response.text(),'offline:'+path);}assert.equal(f.network.length,0);
 });
 await test('Repair-04 navigation remains exclusive to the verified release cache',async()=>{
-  let f=fixture(),cache=await f.caches.open('arc-release-v1-reviewed');await cache.put('./index.html',new FakeResponse('verified navigation',{url:SCOPE+'index.html'}));let response=await f.request('classes',{mode:'navigate'});assert.equal(await response.text(),'verified navigation');assert.equal(f.network.length,0);
+  let f=fixture(),cache=await f.caches.open('arc-release-v1-reviewed');await cache.put('./index.html',new FakeResponse('verified navigation',{url:SCOPE+'index.html'}));let response=await f.request('classes',{mode:'navigate'});assert.equal(await response.text(),'verified navigation');assert.equal(response.headers.get('Cache-Control'),'no-store');assert.equal(f.network.length,0);
 });
 await test('Repair-05 authority assets remain exclusive to exact verified release bytes',async()=>{
-  let f=fixture(),cache=await f.caches.open('arc-release-v1-reviewed');await cache.put('./src/arc_v8_storage.js',new FakeResponse('verified authority',{url:SCOPE+'src/arc_v8_storage.js'}));let response=await f.request('src/arc_v8_storage.js?revision=current');assert.equal(await response.text(),'verified authority');assert.equal(f.network.length,0);
+  let f=fixture(),cache=await f.caches.open('arc-release-v1-reviewed');await cache.put('./src/arc_v8_storage.js',new FakeResponse('verified authority',{url:SCOPE+'src/arc_v8_storage.js'}));let response=await f.request('src/arc_v8_storage.js?revision=current');assert.equal(await response.text(),'verified authority');assert.equal(response.headers.get('Cache-Control'),'no-store');assert.equal(f.network.length,0);
 });
 await test('Repair-06 missing or altered authority path refuses without static or network fallback',async()=>{
   let f=fixture();for(const path of ['src/arc_v8_storage.js','src/ARC_v8_storage.js','unknown.png']){let response=await f.request(path);assert.equal(response.status,503,path)}assert.equal(f.network.length,0);

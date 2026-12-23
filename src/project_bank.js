@@ -45,6 +45,22 @@
     return {stageName:checkpoint?checkpoint.name:(view.progress.complete?'Complete':project.currentStageName||'Assigned'),need:ready?('Instructor Review — '+ready.name):(meaningfulManual?manualNeed:'Ready to Work'),checkpointName:checkpoint?checkpoint.name:'',waitingForReview:!!ready,source:ready?'checkpoint_review':(meaningfulManual?'manual':'checkpoint')};
   }
   function primary(projects){var active=arr(projects).filter(function(p){return p&&p.status!=='completed'&&p.status!=='archived';}),p=active.find(function(p){return p.isPrimary;})||active[0]||null;if(!p)return null;var copy=Object.assign({},p),op=operationalState(p);copy.currentStageName=op.stageName;copy.currentNeed=op.need;copy.operationalState=op;return copy;}
+  // Current work is scoped before choosing a primary; preserve full profile/history rows.
+  function primaryCurrentWork(student){
+    if(!student)return null;
+    var projects=arr(student.projects),scope=student._arcCurrentWorkScope;
+    if(!scope)return primary(projects);
+    if(!scope.enrollmentId||!scope.courseId||!scope.day)return null;
+    return primary(projects.filter(function(row){
+      var a=row&&row._authority,p=a&&a.project,sa=a&&a.studentActivity,assignment=a&&a.assignment,definition=a&&a.definition;
+      return p&&sa&&assignment&&definition&&p.studentId===student.id&&sa.studentId===student.id
+        &&p.enrollmentId===scope.enrollmentId&&sa.enrollmentId===scope.enrollmentId
+        &&p.lifecycle==='active'&&p.versionId===sa.versionId&&p.studentActivityId===sa.studentActivityId&&assignment.assignmentId===sa.assignmentId&&assignment.versionId===sa.versionId
+        &&arr(definition.courseIds).indexOf(scope.courseId)>=0&&sa.assignmentState==='active'
+        &&sa.lifecycle==='active'&&assignment.lifecycle==='active'&&assignment.assignedDate&&assignment.assignedDate<=scope.day
+        &&['Active','In Progress','Paused — Completion Opportunity Preserved','Ready for Final Assessment'].indexOf(p.workflowState)>=0;
+    }));
+  }
   function clearanceReview(definition,storedClearance){var d=normalizeDefinition(definition),clearance=Number(storedClearance);if(!d.minimumClearance)return {review:false,reason:''};if(!Number.isFinite(clearance))return {review:true,reason:'No project clearance is stored. Review recommended readiness before assigning.'};if(d.minimumClearance>clearance)return {review:true,reason:'Project Level '+d.difficulty+' recommends clearance '+d.minimumClearance+'; stored clearance is '+clearance+'.'};return {review:false,reason:''};}
-  return {TYPES:TYPES,NEEDS:NEEDS,DEFAULT_STAGES:DEFAULT_STAGES,SKILL_STAGES:SKILL_STAGES,normalizeDefinition:normalizeDefinition,starterDefinitions:starterDefinitions,mergeDefinitions:mergeDefinitions,assignment:assignment,normalizeAssignment:normalizeAssignment,setStage:setStage,setNeed:setNeed,setPrimary:setPrimary,operationalState:operationalState,primary:primary,clearanceReview:clearanceReview,clone:clone};
+  return {TYPES:TYPES,NEEDS:NEEDS,DEFAULT_STAGES:DEFAULT_STAGES,SKILL_STAGES:SKILL_STAGES,normalizeDefinition:normalizeDefinition,starterDefinitions:starterDefinitions,mergeDefinitions:mergeDefinitions,assignment:assignment,normalizeAssignment:normalizeAssignment,setStage:setStage,setNeed:setNeed,setPrimary:setPrimary,operationalState:operationalState,primary:primary,primaryCurrentWork:primaryCurrentWork,clearanceReview:clearanceReview,clone:clone};
 }));

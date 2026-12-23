@@ -930,7 +930,20 @@ function activeSection() { let projection = academicConsumerProjection(); return
 function currentPeriodSection(periodCode, day = dateKey()) { let projection = academicConsumerProjection(day, periodCode); return projectionSectionRecord(projection.currentSection, projection.currentSectionContext); }
 function operationalCourse() { let section = activeSection(); return section ? section.course : (academicAuthorityMode === "V8_AUTHORITATIVE" ? null : (state.course || null)); }
 function instructionalLibraryCoursePreference() { return state.instructionalLibraryCoursePreference || operationalCourse() || "wt"; }
-function sectionStudents(id) { return academicConsumerProjection().rosterForSection(id).map(projectionStudentRecord); }
+function currentWorkScopedStudent(student, sectionId, day, visitor = null, projection = null) {
+    if (!batchAAuthorityActive()) return student;
+    projection=projection||academicConsumerProjection(day);
+    let scope=projection.scopeForStudent(student.id,sectionId);
+    if(visitor){
+        const valid=visitor.studentId===student.id&&visitor.physicalSectionId===sectionId&&visitor.schoolDate===day
+          &&visitor.activeState==='active'&&visitor.lifecycle==='active'&&!visitor.endedAt&&!!visitor.authorizedBy
+          &&!(visitor.context&&visitor.context.missedCheckoutReview);
+        const matches=valid?projection.scopesForStudent(student.id).filter(x=>x.enrollmentId===visitor.homeEnrollmentId):[];
+        scope=matches[0]||null;
+    }
+    return Object.assign({},student,{_arcCurrentWorkScope:{enrollmentId:scope&&scope.enrollmentId,courseId:scope&&scope.courseId,sectionId,day,visitId:visitor&&visitor.supplementalSessionId||null}});
+}
+function sectionStudents(id) { const day=dateKey(),projection=academicConsumerProjection(day);return projection.rosterForSection(id).map(x=>currentWorkScopedStudent(projectionStudentRecord(x),id,day,null,projection)); }
 function selectSection(id) { state.activeSectionId = id; let sec = activeSection(); state.course = sec ? sec.course : null; save(); renderRoster(); }
 function ordinal(n) { return n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"; }
 let current = null, tab = "summary";
@@ -1653,7 +1666,7 @@ function renderMainMenu() {
     syncCalendarEventNotifications();
     let today = new Date(), plan = dayPlan(today), ctx = currentScheduleContext(today), academicContext = academicConsumerProjection(dateKey(today), ctx.kind === "class" ? ctx.period : null), currentClass = projectionSectionRecord(academicContext.currentSection, academicContext.currentSectionContext), selectedClass = projectionSectionRecord(academicContext.selectedSection, academicContext.selectedSectionContext);
     let upcoming = upcomingCalendarItems(7).map(x => `<div class="card" style="min-width:135px;flex:1;${calendarAccent(x)}" onclick="editCalendarDay('${x.key}')"><b>${x.d.toLocaleDateString(undefined, { weekday: "short" })}</b><div class="big" style="font-size:20px">${x.d.getDate()}</div><div class="small">${dayTypeLabel(x.p.dayType)}</div>${x.p.dayType === "school" ? `<div class="small">${bellSchedule(x.p.scheduleId).name}</div>${x.p.instructionMode === "open_shop" ? `<div class="small"><b>Open Shop</b></div>` : ""}` : ""}${x.ev.map(e => `<div class="small"><b>📅 ${e.title}</b></div>`).join("")}</div>`).join("");
-    let classList = selectedClass ? sectionStudents(selectedClass.id) : [], dashboardForecast = selectedClass ? ArcClassForecast.build({ state, section: selectedClass, students: classList, day: dateKey(), definitions: state.projectBank }) : { pulse: { present: 0, working: 0, needYouNow: 0, activeBooths: 0 } }, pulse = dashboardForecast.pulse;
+    let classList = selectedClass ? sectionStudents(selectedClass.id) : [], dashboardForecast = selectedClass ? ArcClassForecast.build({ state, section: selectedClass, students: classList, day: dateKey(), definitions: state.projectBank, fictional: fictionalAssignmentSupported() }) : { pulse: { present: 0, working: 0, needYouNow: 0, activeBooths: 0 } }, pulse = dashboardForecast.pulse;
     let selectedLabel = selectedClass ? `${selectedClass.period}${ordinal(selectedClass.period)} Period — ${courseLabel(selectedClass.course)}` : "No class selected";
     let currentCard = `<div id="dashboardCurrentClass" class="card arc-dashboard-class-card">${dashboardCurrentCardHtml(currentClass, ctx)}</div>`;
     let selectedCard = selectedClass ? `<div class="card"><div class="arc-dashboard-kicker">Selected Class</div><h3>${escapePhotoText(selectedLabel)}</h3><div class="small">${escapePhotoText(selectedClass.name)}</div><p><button class="btn primary" onclick="renderRoster()">Fast Roster</button> <button class="btn" onclick="renderClassForecast()">Forecast</button> <button class="btn" onclick="showBoothManager()">Booths</button></p></div>` : `<div class="card"><div class="arc-dashboard-kicker">Selected Class</div><h3>Choose a class</h3><div class="small">Use the class selector above to set your working context.</div></div>`;
@@ -3154,9 +3167,9 @@ function closeResolveBoothIssue() { let o = document.getElementById("boothResolv
 function saveResolvedBoothIssue(issueId) { let i = state.boothIssues.find(x => x.id === issueId); if (!i || i.resolvedAt) return; i.resolvedAt = new Date().toISOString(); i.resolutionNote = ((document.getElementById("boothResolutionNote") || {}).value || "").trim(); save(); closeResolveBoothIssue(); showBoothManager(); }
 
 function primaryStudentProject(student) { return ArcProjectBank.primary((student && student.projects) || []); }
-function fastRosterProjectHtml(student) { let project = primaryStudentProject(student); if (!project)
+function fastRosterProjectHtml(student) { let project = ArcProjectBank.primaryCurrentWork(student); if(!project&&student._arcCurrentWorkScope&&ArcClassForecast.liveAssignedActivityFor(student,{id:student._arcCurrentWorkScope.sectionId},student._arcCurrentWorkScope.day))return '<span class="small">No current project • Activity assigned</span>'; if (!project)
     return `<button class="btn roster-project-button" onclick="openStudentProjectAssigner('${student.id}')"><span class="roster-project-title">Assign Project</span><span class="roster-stage">No current project</span></button>`;
-    return `<button class="btn roster-project-button" onclick="openKnownStudentProject('${student.id}','${project.id}')"><span class="roster-project-title">${escapePhotoText(project.name || project.projectTitleSnapshot || "Project")}</span><span class="roster-stage">${escapePhotoText(project.currentStageName || "Assigned")}</span></button>`; }
+    return `<button class="btn roster-project-button" onclick="openKnownStudentProject('${student.id}','${project.id}','','','${(student._arcCurrentWorkScope||{}).sectionId||''}','${(student._arcCurrentWorkScope||{}).day||''}')"><span class="roster-project-title">${escapePhotoText(project.name || project.projectTitleSnapshot || "Project")}</span><span class="roster-stage">${escapePhotoText(project.currentStageName || "Assigned")}</span></button>`; }
 function fictionalWorkCueButton(activity,section,day,view,label,roster=false){
     const data={key:activity.key,studentId:activity.studentId,sectionId:section.id,day,view,origin:ownedActivityOrigin()};
     return '<button class="btn'+(roster?' roster-need-button':'')+'" data-fictional-work="'+escapePhotoText(JSON.stringify(data))+'" onclick="openFictionalWorkCue(this)">'+label+'</button>';
@@ -3179,12 +3192,61 @@ function openFictionalWorkCue(button){
         });
     }catch(error){alert(error.message);}
 }
+function currentActivityCueButton(activity,section,day,view,label,roster=false){
+    if(!activity.live)return fictionalWorkCueButton(activity,section,day,view,label,roster);
+    if(activity.visitId)return '<div class="small">'+label+'<br>Record progress from the visitor’s home class.</div>';
+    const data={studentId:activity.studentId,enrollmentId:activity.enrollmentId,sectionId:section.id,day,view,origin:ownedActivityOrigin(),visitId:activity.visitId||null,options:activity.options.map(x=>({key:x.key,revision:x.revision}))};
+    return '<button class="btn'+(roster?' roster-need-button':'')+'" data-live-work="'+escapePhotoText(JSON.stringify(data))+'" onclick="openLiveWorkCue(this)">'+label+'</button>';
+}
+function recheckLiveWorkCue(cue){
+    const sec=activeSection();
+    if(requireOwnedActivityOrigin(cue.origin)||!batchAAuthorityActive()||!sec||sec.id!==cue.sectionId||dateKey()!==cue.day||navCurrentView!==cue.view)throw new Error('The class or work context changed. Reopen the current roster.');
+    const student=fastRosterPhysicalPresence(sec).students.find(x=>x.id===cue.studentId),work=ArcClassForecast.liveAssignedActivityFor(student,sec,cue.day);
+    if(!work||ArcProjectBank.primaryCurrentWork(student)||work.enrollmentId!==cue.enrollmentId||work.visitId!==cue.visitId||JSON.stringify(work.options.map(x=>({key:x.key,revision:x.revision})))!==JSON.stringify(cue.options))throw new Error('Assigned work changed. Reopen the current roster or Forecast.');
+    return {student,work};
+}
+function openExactLiveWork(cue,key){
+    const {work}=recheckLiveWorkCue(cue),choice=work.options.find(x=>x.key===key);
+    if(!choice)throw new Error('That activity is no longer current.');
+    // The ordinary activity editor currently requires an enrolled course scope. Do not route host visits into it.
+    if(cue.visitId)throw new Error('This activity belongs to the visitor’s home enrollment. Open the home class to record progress.');
+    removeById('liveWorkChoice');openStudent(cue.studentId);
+    const index=current&&current.id===cue.studentId&&current.tech.findIndex(x=>x._authority&&x._authority.studentActivity&&x._authority.studentActivity.studentActivityId===key&&x._authority.studentActivity.enrollmentId===cue.enrollmentId&&x._authority.studentActivity.revision===choice.revision);
+    if(typeof index!=='number'||index<0)throw new Error('The exact assignment changed. Reopen the roster.');
+    tab='technical';openStudentTechnical(index);
+    liveWorkReturnContext={...cue,key};
+}
+function openLiveWorkCue(button){
+    try{
+        const cue=JSON.parse(button.dataset.liveWork);
+        if(!document.getElementById('app').contains(button))throw new Error('This roster changed. Reopen the current roster.');
+        const {work}=recheckLiveWorkCue(cue);
+        if(work.options.length===1)return openExactLiveWork(cue,work.options[0].key);
+        removeById('liveWorkChoice');let o=document.createElement('div');o.id='liveWorkChoice';o.className='modal show';
+        o.innerHTML='<div class="modalbox" style="width:min(680px,100%)"><button class="btn close" onclick="removeById(\'liveWorkChoice\')">Close</button><h2>Current assigned activities</h2>'+work.options.map(x=>'<button class="btn" data-work-key="'+escapePhotoText(x.key)+'">'+escapePhotoText(x.title)+' • '+escapePhotoText(x.type)+' • '+escapePhotoText(x.date)+' • '+escapePhotoText(x.workflowState)+'</button>').join('')+'</div>';
+        o.querySelectorAll('[data-work-key]').forEach(b=>b.onclick=()=>{try{if(!document.contains(o)||!document.getElementById('app').contains(button))throw new Error('This roster changed. Reopen it.');openExactLiveWork(cue,b.dataset.workKey);}catch(error){alert(error.message);}});
+        document.body.appendChild(o);
+    }catch(error){alert(error.message);}
+}
+let liveWorkReturnContext=null;
+function repaintLiveWorkReturn(cue){
+    let origin;try{origin=ownedActivityOrigin();}catch(error){return;}
+    if(cue&&navCurrentView===cue.view&&(activeSection()||{}).id===cue.sectionId&&dateKey()===cue.day&&origin===cue.origin&&!current)
+        (cue.view==='forecast'?renderClassForecast:renderRoster)({preserveTransientUi:true});
+}
 function fastRosterNeedHtml(student,section=activeSection()) {
-    const day=dateKey(),work=fictionalAssignmentSupported()&&!primaryStudentProject(student)?ArcClassForecast.assignedActivityFor(state,student,section,day):null;
-    if(work)return fictionalWorkCueButton(work,section,day,'roster','<b>'+escapePhotoText(work.type+' Assigned')+'</b><span class="roster-stage">'+escapePhotoText(work.title)+'</span>',true);
-    let project = primaryStudentProject(student), need = project ? (project.currentNeed || "Ready to Work") : "Needs Next Project", attention = need !== "Ready to Work"; return `<button class="btn roster-need-button ${attention ? "need-attention" : ""}" onclick="${project ? `openKnownStudentProject('${student.id}','${project.id}')` : `openStudentProjectAssigner('${student.id}')`}"><b>${escapePhotoText(need)}</b><span class="roster-stage">${attention ? "Tap to update" : "Operational status"}</span></button>`; }
+    const day=dateKey(),work=!ArcProjectBank.primaryCurrentWork(student)&&section?ArcClassForecast.currentActivityFor(state,student,section,day,fictionalAssignmentSupported()):null;
+    if(work)return currentActivityCueButton(work,section,day,'roster','<b>'+escapePhotoText(work.live?work.label:work.type+' Assigned')+'</b><span class="roster-stage">'+escapePhotoText(work.title)+'</span>',true);
+    let project = ArcProjectBank.primaryCurrentWork(student), need = project ? (project.currentNeed || "Ready to Work") : "Needs Next Project", attention = need !== "Ready to Work"; return `<button class="btn roster-need-button ${attention ? "need-attention" : ""}" onclick="${project ? `openKnownStudentProject('${student.id}','${project.id}','','','${(student._arcCurrentWorkScope||{}).sectionId||''}','${(student._arcCurrentWorkScope||{}).day||''}')` : `openStudentProjectAssigner('${student.id}')`}"><b>${escapePhotoText(need)}</b><span class="roster-stage">${attention ? "Tap to update" : "Operational status"}</span></button>`; }
 function openStudentProjectAssigner(studentId) { openStudent(studentId); tab = "projects"; renderModal(); showProjectAssigner(); }
-function openKnownStudentProject(studentId, assignmentId, checkpointId = "", stageId = "") {
+function openKnownStudentProject(studentId, assignmentId, checkpointId = "", stageId = "", expectedSectionId = "", expectedDay = "") {
+    if (batchAAuthorityActive()) {
+        const sec=activeSection();
+        if(!sec||sec.id!==expectedSectionId||dateKey()!==expectedDay) return alert("Class or date changed. Reopen the current roster or Forecast.");
+        const member=fastRosterPhysicalPresence(sec).students.find(x=>x.id===studentId);
+        const project=ArcProjectBank.primaryCurrentWork(member);
+        if(!project||project.id!==assignmentId) return alert("This is no longer the current project for this class. Reopen the current roster or Forecast.");
+    }
     let student = allStudents().find(s => s.id === studentId), project = student && (student.projects || []).find(p => p.id === assignmentId || p.assignmentId === assignmentId);
     if (!project) return;
     openStudent(studentId); tab = "projects"; renderModal();
@@ -3230,7 +3292,7 @@ function openDirectoryStudent(studentId, sectionId) {
     // Opening a specific current student explicitly selects that student's class context.
     state.activeSectionId = section.id; state.course = section.course; save(); openStudent(studentId);
 }
-function fastRosterPhysicalPresence(section) { let scheduled=students(),projection=batchARead(),presence=projection&&section?projection.physicalRoster(section.id,dateKey()):null,byId=new Map(scheduled.map(x=>[x.id,x]));if(presence)presence.entries.forEach(entry=>{let student=byId.get(entry.studentId);if(!student&&entry.studentContext){student=projectionStudentRecord(entry.studentContext);byId.set(student.id,student);}if(student){student._physicalPresence=entry.presenceType;student._supplementalSession=entry.supplementalSession;student._authoritativeBooth=entry.booth;student._authoritativeBoothAssignment=entry.boothAssignment;}});return{students:Array.from(byId.values()),staleSessions:presence?presence.staleSessions:[]}; }
+function fastRosterPhysicalPresence(section) { let scheduled=students(),projection=batchARead(),presence=projection&&section?projection.physicalRoster(section.id,dateKey()):null,byId=new Map(scheduled.map(x=>[x.id,x]));if(presence)presence.entries.forEach(entry=>{let student=byId.get(entry.studentId);if(!student&&entry.studentContext){student=projectionStudentRecord(entry.studentContext);byId.set(student.id,student);}if(student){if(entry.presenceType==="temporary_shop_visitor"){student=currentWorkScopedStudent(student,section.id,dateKey(),entry.supplementalSession);byId.set(student.id,student);}student._physicalPresence=entry.presenceType;student._supplementalSession=entry.supplementalSession;student._authoritativeBooth=entry.booth;student._authoritativeBoothAssignment=entry.boothAssignment;}});return{students:Array.from(byId.values()),staleSessions:presence?presence.staleSessions:[]}; }
 function showTemporaryShopVisitorDialog(){let sec=activeSection();if(!sec||!batchAAuthorityActive()||simulationScenarioAuthorityActive())return alert('Temporary shop visitors require the protected Live Classroom v8 authority.');let projection=academicConsumerProjection(),scheduled=new Set(projection.rosterForSection(sec.id).map(x=>x.studentId)),choices=[];projection.students.forEach(context=>(context.currentAssignmentContexts||[]).forEach(a=>{if(!scheduled.has(context.studentId)&&a.section&&a.section.sectionId!==sec.id)choices.push({studentId:context.studentId,name:context.displayName,homeSectionId:a.section.sectionId,homeLabel:`${a.section.period}${ordinal(a.section.period)} Period — ${a.section.displayName}`});}));let o=document.createElement('div');o.id='temporaryShopVisitorOverlay';o.className='modal show';o.innerHTML=`<div class="modalbox" style="width:min(680px,100%)" onclick="event.stopPropagation()"><button class="btn close" onclick="removeById('temporaryShopVisitorOverlay')">Close</button><h2>Temporary Shop Visitor</h2><p class="small">This records physical shop presence through Supplemental Session authority. It does not enroll the Student, create Attendance, duplicate grades, or qualify Evidence.</p>${choices.length?`<label><b>Existing enrolled Student and home class</b><select id="temporaryVisitorChoice">${choices.map(x=>`<option value="${escapePhotoText(x.studentId+'|'+x.homeSectionId)}">${escapePhotoText(x.name+' — '+x.homeLabel)}</option>`).join('')}</select></label><label><b>Instructor reason</b><input id="temporaryVisitorReason" placeholder="Required shop-visit reason"></label><button class="btn primary" onclick="startTemporaryShopVisitor()">Check In</button>`:'<div class="banner">No existing enrolled Student is available outside this Section. ARC will not invent a school-wide visitor identity.</div>'}<div id="temporaryVisitorResult" role="status" class="small"></div></div>`;o.onclick=e=>{if(e.target===o)o.remove();};document.body.appendChild(o);}
 function priorShopVisits(studentId){
     const projection=batchARead(), snapshot=projection&&projection.snapshot, section=activeSection(), day=dateKey();
@@ -3453,11 +3515,11 @@ function lessonPlanbookHtml(l) {
     return `<div class="card"><h3>Lesson ${l.code}: ${l.title}</h3><p><b>Standards to Select in Planbook</b></p><ul>${(l.standards || []).map(x => `<li>${x}</li>`).join("")}</ul><p><b>Learning Targets</b></p><ul>${(l.learningTargets || []).map(x => `<li>${x}</li>`).join("")}</ul><p><b>Criteria for Success</b></p><ul>${(l.criteria || []).map(x => `<li>${x}</li>`).join("")}</ul><p><b>Engaging Instructional Strategies</b></p><p>${l.strategies || "—"}</p><p><b>Assessment</b></p><p>${l.assessment || "—"}</p>${teachingTipsHtml(l)}</div>`;
 }
 function classForecastProjectLabel(project) { return project ? (project.name || project.projectTitleSnapshot || "Project") : "No active project"; }
-function classForecastOpenStudent(studentId, assignmentId, checkpointId = "", stageId = "") { if (!assignmentId) { openStudentProjectAssigner(studentId); return; } openKnownStudentProject(studentId, assignmentId, checkpointId, stageId); }
-function classForecastEntryHtml(item, includeAction) {
+function classForecastOpenStudent(studentId, assignmentId, checkpointId = "", stageId = "", expectedSectionId = "", expectedDay = "") { if (!assignmentId) { openStudentProjectAssigner(studentId); return; } openKnownStudentProject(studentId, assignmentId, checkpointId, stageId, expectedSectionId, expectedDay); }
+function classForecastEntryHtml(item, includeAction, section = activeSection(), day = dateKey()) {
     let project = item.activity ? item.activity.title : classForecastProjectLabel(item.project), checkpoint = item.activity ? item.activity.type : item.project ? (item.project.currentStageName || "Assigned") : "Needs next project", booth = item.booth ? item.booth.name : "No booth assigned";
-    let assignmentId = item.project && item.project.id, ready = item.project && ArcProjectCheckpoints.hasCheckpointData(item.project) ? ArcProjectCheckpoints.viewForProject(item.project).checkpoints.find(row => row.status === "ready_for_review") : null;
-    return `<div class="entryrow"><div><b>${escapePhotoText(item.studentName)}</b>${item.temporaryVisitor?' <span class="pill warn">Temporary visitor</span>':''}<br><span class="small">${escapePhotoText(project)} • ${escapePhotoText(checkpoint)} • ${escapePhotoText(booth)}</span></div><div><b>${escapePhotoText(item.need)}</b>${includeAction ? `<br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId || ""}','${ready ? ready.id : ""}')">${assignmentId ? "Open Exact Project" : "Assign Next Project"}</button>` : ""}</div></div>`;
+    let assignmentId = item.project && item.project.id, activityAction=item.activity&&includeAction?currentActivityCueButton(item.activity,section,day,'forecast','Open Activity'):null, ready = item.project && ArcProjectCheckpoints.hasCheckpointData(item.project) ? ArcProjectCheckpoints.viewForProject(item.project).checkpoints.find(row => row.status === "ready_for_review") : null;
+    return `<div class="entryrow"><div><b>${escapePhotoText(item.studentName)}</b>${item.temporaryVisitor?' <span class="pill warn">Temporary visitor</span>':''}<br><span class="small">${escapePhotoText(project)} • ${escapePhotoText(checkpoint)} • ${escapePhotoText(booth)}</span></div><div><b>${escapePhotoText(item.need)}</b>${includeAction ? activityAction?'<br>'+activityAction:`<br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId || ""}','${ready ? ready.id : ""}','','${(section||{}).id||''}','${day}')">${assignmentId ? "Open Exact Project" : "Assign Next Project"}</button>` : ""}</div></div>`;
 }
 function renderClassForecast(options = {}) {
     ensureBoothModel(); closeExpiredBoothAssignments(); ensureProjectBank();
@@ -3465,8 +3527,8 @@ function renderClassForecast(options = {}) {
     let day = dateKey(), physical = fastRosterPhysicalPresence(sec), list = physical.students, forecast = ArcClassForecast.build({ state, section: sec, students: list, day, definitions: state.projectBank, fictional: fictionalAssignmentSupported() });
     navMark("forecast", navViewLabel("forecast"), options);
     let pulse = forecast.pulse;
-    let needs = forecast.needs.length ? forecast.needs.map(item => classForecastEntryHtml(item, true)).join("") : `<p class="small">No current instructor-action needs are recorded.</p>`;
-    let upNext = forecast.upNext.length ? forecast.upNext.map(item => { if(item.activity)return '<div class="entryrow"><div><span class="pill">Up Next — '+escapePhotoText(item.next.label)+'</span> <b>'+escapePhotoText(item.studentName)+'</b></div><div><b>'+escapePhotoText(item.next.detail)+'</b><br>'+fictionalWorkCueButton(item.activity,sec,day,'forecast','Open Activity')+'</div></div>'; let assignmentId = item.project && item.project.id, checkpointId = item.next.checkpointId || "", stageId = item.next.stageId || ""; return `<div class="entryrow"><div><span class="pill">Up Next — ${escapePhotoText(item.next.label)}</span> <b>${escapePhotoText(item.studentName)}</b><br><span class="small">${escapePhotoText(classForecastProjectLabel(item.project))}</span></div><div><b>${escapePhotoText(item.next.detail)}</b><br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId || ""}','${checkpointId}','${stageId}')">${assignmentId ? "Open Project" : "Assign Next Project"}</button></div></div>`; }).join("") : `<p class="small">No preparation-significant next steps are defined in current work.</p>`;
+    let needs = forecast.needs.length ? forecast.needs.map(item => classForecastEntryHtml(item, true, sec, day)).join("") : `<p class="small">No current instructor-action needs are recorded.</p>`;
+    let upNext = forecast.upNext.length ? forecast.upNext.map(item => { if(item.activity)return '<div class="entryrow"><div><span class="pill">Up Next — '+escapePhotoText(item.next.label)+'</span> <b>'+escapePhotoText(item.studentName)+'</b></div><div><b>'+escapePhotoText(item.next.detail)+'</b><br>'+currentActivityCueButton(item.activity,sec,day,'forecast','Open Activity')+'</div></div>'; let assignmentId = item.project && item.project.id, checkpointId = item.next.checkpointId || "", stageId = item.next.stageId || ""; return `<div class="entryrow"><div><span class="pill">Up Next — ${escapePhotoText(item.next.label)}</span> <b>${escapePhotoText(item.studentName)}</b><br><span class="small">${escapePhotoText(classForecastProjectLabel(item.project))}</span></div><div><b>${escapePhotoText(item.next.detail)}</b><br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId || ""}','${checkpointId}','${stageId}','${sec.id}','${day}')">${assignmentId ? "Open Project" : "Assign Next Project"}</button></div></div>`; }).join("") : `<p class="small">No preparation-significant next steps are defined in current work.</p>`;
     let boothGroups = {};
     forecast.positions.filter(item => item.booth).forEach(item => { if (!boothGroups[item.booth.id]) boothGroups[item.booth.id] = { booth: item.booth, students: [] }; boothGroups[item.booth.id].students.push(item); });
     let occupied = Object.keys(boothGroups).map(id => { let group = boothGroups[id]; return `<div class="card"><h3>${escapePhotoText(group.booth.name)}</h3>${group.students.map(item => classForecastEntryHtml(item, false)).join("")}</div>`; }).join("");
@@ -3580,6 +3642,7 @@ function applyClassForecastAction(course, sectionId, itemId, action, d) {
     showPacingForecastReview();
 }
 function openStudent(id) {
+    liveWorkReturnContext=null;
     let all = allStudents();
     current = all.find(s => s.id === id);
     if (!current) {
@@ -3600,7 +3663,7 @@ function openStudent(id) {
         document.getElementById("modalBody").innerHTML = `<h2>${current.name}</h2><p><b>Profile error:</b> ${err.message}</p><button class="btn" onclick="closeStudent()">Close</button>`;
     }
 }
-function closeStudent(fromPop = false) { document.getElementById("modal").classList.remove("show"); current = null; window.lastCompetencyChange = null; if (!fromPop) clearArcTransientHistoryMarker("student"); persistNavigationContext(); updateNavigationBar(); }
+function closeStudent(fromPop = false) { const cue=liveWorkReturnContext;liveWorkReturnContext=null;document.getElementById("modal").classList.remove("show"); current = null; window.lastCompetencyChange = null; if (!fromPop) clearArcTransientHistoryMarker("student"); persistNavigationContext(); updateNavigationBar(); if(cue)repaintLiveWorkReturn(cue); }
 function historyTimeLabel(item) {
     let raw=item.sourceTimeValue||item.time;
     if(!raw)return 'Date not recorded';
@@ -4560,13 +4623,18 @@ function ownedStudentActivityRowScore(item) { return ownedStudentActivityType(it
 function openOwnedStudentActivity(index) {
     let item=current.tech[index],auth=item._authority,type=auth.definition.type,sa=auth.studentActivity,version=auth.version,conversion=version.grading&&version.grading.conversion||{},fin=auth.finalization,level=fin&&fin.demonstratedLevel;
     let controls=type==="Practice" ? `<p><b>Progress: ${escapePhotoText(sa.workflowState)}</b></p><p>Practice is ungraded and nonqualifying. These actions never create a score, Gradebook source, competency Evidence or Project completion.</p><div class="row"><button class="btn" onclick="saveOwnedStudentActivity(${index},'In Progress')" ${sa.workflowState==="In Progress"?'disabled':''}>${sa.workflowState==="Completed"?'Reopen Practice':'Start Practice'}</button><button class="btn primary" onclick="saveOwnedStudentActivity(${index},'Completed')" ${sa.workflowState==="Completed"?'disabled':''}>Mark Practice Complete</button></div>` : `<label><b>Demonstrated level</b><select id="ownedStudentChallengeLevel"><option value="">Choose a level</option>${[1,2,3,4].map(n=>`<option value="${n}" ${Number(level)===n?'selected':''}>Level ${n} — ${escapePhotoText(String(conversion[n]))} / ${escapePhotoText(String(version.grading.pointsPossible))}</option>`).join('')}</select></label><p>Conversion is fixed by this exact assignment version. Selecting a level does not save it.</p><p>This explicit action finalizes the assessment and creates a Gradebook-ready source. It does not add a new Gradebook entry, post to the school system, or create competency Evidence. If this assignment already has a Gradebook entry, its correction is updated together with the assessment.</p><button class="btn primary" onclick="saveOwnedStudentActivity(${index},'challenge')">${fin?'Record Challenge Reassessment':'Finalize Challenge Assessment'}</button>`;
-    document.getElementById("modalBody").innerHTML=`<button class="btn" onclick="tab='technical';renderModal()">← Back to Activities</button><h2>${escapePhotoText(current.name)}</h2><div class="card"><h3>${escapePhotoText(item.name)}</h3><p>${escapePhotoText(type)} • ${escapePhotoText(item.date||"")}</p>${controls}<div id="ownedStudentActivityResult" role="status"></div></div>`;
+    document.getElementById("modalBody").innerHTML=`<button class="btn" onclick="tab='technical';renderModal()">← Back to Activities</button><h2>${escapePhotoText(current.name)}</h2><div class="card"><h3>${escapePhotoText(item.name)}</h3><p>${escapePhotoText(type)} • ${escapePhotoText(item.date||"")}</p>${controls}<div id="ownedStudentActivityResult" role="status" data-activity-editor="${escapePhotoText(JSON.stringify({studentId:current.id,id:sa.studentActivityId,enrollmentId:sa.enrollmentId,revision:sa.revision,sectionId:(activeSection()||{}).id,day:dateKey(),origin:ownedActivityOrigin()}))}"></div></div>`;
 }
 const ownedActivitySavesInFlight=new Set();
 async function saveOwnedStudentActivity(index,action) {
-    let student=current,item=student&&student.tech[index],auth=item&&item._authority;if(!auth||!ownedStudentActivityType(item))return;
-    let sa=auth.studentActivity,id=sa.studentActivityId;if(ownedActivitySavesInFlight.has(id))return;let originatingView=document.getElementById("ownedStudentActivityResult");
-    let assignment=batchAAuthorityRuntime.projectionCache.get().snapshot.activityAssignments.find(x=>x.assignmentId===sa.assignmentId),request={studentId:student.id,sectionId:assignment&&assignment.sectionId,schoolDate:dateKey(),studentActivityId:id,expectedRevision:sa.revision},error=null;
+    let student=current,originatingView=document.getElementById("ownedStudentActivityResult"),editor;
+    try{editor=JSON.parse(originatingView&&originatingView.dataset&&originatingView.dataset.activityEditor||'null');if(!editor||requireOwnedActivityOrigin(editor.origin)||!student||student.id!==editor.studentId||(activeSection()||{}).id!==editor.sectionId||dateKey()!==editor.day)throw new Error('Activity context changed. Reopen the exact activity.');}catch(error){alert(error.message);return;}
+    let item=student.tech.find(x=>x._authority&&x._authority.studentActivity&&x._authority.studentActivity.studentActivityId===editor.id),auth=item&&item._authority,sa=auth&&auth.studentActivity;
+    if(!auth||!ownedStudentActivityType(item)||sa.revision!==editor.revision||sa.enrollmentId!==editor.enrollmentId)return alert('Assignment changed. Reopen the exact activity.');
+    const scope=academicConsumerProjection(editor.day).scopeForStudent(student.id,editor.sectionId);
+    if(!scope||scope.enrollmentId!==sa.enrollmentId)return alert('This activity belongs to a different enrollment. No changes were saved.');
+    let id=sa.studentActivityId;if(ownedActivitySavesInFlight.has(id))return;let cue=liveWorkReturnContext;
+    let assignment=batchAAuthorityRuntime.projectionCache.get().snapshot.activityAssignments.find(x=>x.assignmentId===sa.assignmentId),request={studentId:student.id,sectionId:action==='challenge'?assignment&&assignment.sectionId:editor.sectionId,schoolDate:editor.day,studentActivityId:id,expectedRevision:sa.revision},error=null;
     ownedActivitySavesInFlight.add(id);
     if(originatingView){originatingView.textContent="Saving…";originatingView.parentElement.querySelectorAll("button,select").forEach(x=>x.disabled=true);}
     try {
@@ -4574,7 +4642,7 @@ async function saveOwnedStudentActivity(index,action) {
         if(action==="challenge") { request.demonstratedLevel=(document.getElementById("ownedStudentChallengeLevel")||{}).value;request.instructorConfirmed=true;request.attemptId=auth.attempt&&auth.attempt.attemptId;request.expectedAttemptRevision=auth.attempt&&auth.attempt.revision;request.gradingPeriodId=batchBAuthorityRuntime&&batchBAuthorityRuntime.gradingPeriodId;request.finalizedAt=new Date().toISOString();await projectTechnicalAuthorityAdapter.saveSkillChallengeAssessment(request,gradebookAuthorityAdapter); }
         else { request.workflowState=action;await projectTechnicalAuthorityAdapter.savePracticeProgress(request); }
     } catch(e) { error=e; }
-    try { await refreshBatchAProjection();if(batchBAuthorityActive())await refreshBatchBProjection();if(current&&current.id===student.id){current=batchAAuthorityRuntime.projectionCache.get().overlayStudent(current);if(!originatingView||!document.contains(originatingView))return;let next=current.tech.findIndex(x=>x._authority&&x._authority.studentActivity.studentActivityId===id);if(next>=0)openStudentTechnical(next);let result=document.getElementById("ownedStudentActivityResult");if(result){result.textContent=error?(error.code?error.code+": ":"")+(error.message||String(error))+" Saved records are unchanged or reloaded.":action==="challenge"?"Assessment saved. No new Gradebook entry or competency Evidence was created.":"Practice progress saved without a grade.";result.className=error?"banner":"small";}} }
+    try { await refreshBatchAProjection();if(batchBAuthorityActive())await refreshBatchBProjection();if(!current&&cue)repaintLiveWorkReturn(cue);if(current&&current.id===student.id){current=batchAAuthorityRuntime.projectionCache.get().overlayStudent(current);if(!originatingView||!document.contains(originatingView))return;let next=current.tech.findIndex(x=>x._authority&&x._authority.studentActivity.studentActivityId===id);if(next>=0)openStudentTechnical(next);let result=document.getElementById("ownedStudentActivityResult");if(result){result.textContent=error?(error.code?error.code+": ":"")+(error.message||String(error))+" Saved records are unchanged or reloaded.":action==="challenge"?"Assessment saved. No new Gradebook entry or competency Evidence was created.":"Practice progress saved without a grade.";result.className=error?"banner":"small";}} }
     catch(e){alert("The operation finished but the authoritative display could not refresh. Reload before retrying. "+(e.message||String(e)));}
     finally{ownedActivitySavesInFlight.delete(id);}
 }

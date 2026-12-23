@@ -182,7 +182,7 @@ for(const source of ['src/arc_runtime_release_transport.js','src/arc_update_rele
 console.log('PASS same-day shop checkout candidate identity and unchanged transport/storage schemas');
 
 {
-const frozenRead=f=>cp.execFileSync('git',['show','ef314f40610369d400ecdfca97d8e9c02071669d:'+f],{encoding:'utf8'}),frozenBuild=build(frozenRead('app-build.js')),currentRead=f=>fs.readFileSync(f,'utf8'),candidateBuild=build(currentRead('app-build.js')),candidateSuffix='-january-startup-recovery-1';
+const frozenRead=f=>cp.execFileSync('git',['show','ef314f40610369d400ecdfca97d8e9c02071669d:'+f],{encoding:'utf8'}),frozenBuild=build(frozenRead('app-build.js')),currentRead=f=>cp.execFileSync('git',['show','39f62b654666b8dccabbab618de0892fbf547931:'+f],{encoding:'utf8'}),candidateBuild=build(currentRead('app-build.js')),candidateSuffix='-january-startup-recovery-1';
 assert.equal(candidateBuild.build,frozenBuild.build+candidateSuffix);
 assert.equal(candidateBuild.shell,frozenBuild.shell+candidateSuffix);
 assert.equal(candidateBuild.currentBuildLabel,'january-startup-recovery-1');
@@ -196,4 +196,10 @@ assert.equal(currentRead('sw.js').split(candidateSuffix).length-1,5);
 assert.equal(currentRead('sw.js').replaceAll(candidateSuffix,''),frozenRead('sw.js'));
 for(const path of ['src/arc_runtime_release_transport.js','src/arc_update_release_distribution.js','src/arc_v8_storage.js'])assert.equal(currentRead(path),frozenRead(path),path);
 console.log('PASS January startup candidate preserves independently reviewed exact updater transport, rollback bases and storage.');
+}
+
+{
+const priorRead=f=>cp.execFileSync('git',['show','39f62b654666b8dccabbab618de0892fbf547931:'+f],{encoding:'utf8'}),priorBuild=build(priorRead('app-build.js')),nextRead=f=>fs.readFileSync(f,'utf8'),nextBuild=build(nextRead('app-build.js')),suffix='-january-classroom-workflow-1';
+assert.equal(nextBuild.build,priorBuild.build+suffix);assert.equal(nextBuild.shell,priorBuild.shell+suffix);assert.equal(nextBuild.currentBuildLabel,'january-classroom-workflow-1');assert.equal(nextBuild.releasePredecessorId,'arc-release-sha256:d2259c9b83fc954e62a28823a27a9210f99dcc24fcf13f6f5481dcbe87b3a784');assert.deepEqual(Array.from(nextBuild.releaseCompatibleBaseIds),[]);assert.equal(nextBuild.releaseReviewerAuthority,priorBuild.releaseReviewerAuthority);assert.equal(nextBuild.releaseEvidenceEndpoint,priorBuild.releaseEvidenceEndpoint);
+const priorContract=JSON.parse(priorRead(f)),nextContract=JSON.parse(nextRead(f));assert.equal(nextContract.buildIdentity,nextBuild.build);assert.deepEqual({...nextContract,buildIdentity:priorContract.buildIdentity},priorContract);assert.equal(nextRead('sw.js').split(suffix).length-1,5);assert.equal(nextRead('sw.js').replaceAll(suffix,''),priorRead('sw.js'));for(const file of ['src/arc_runtime_release_transport.js','src/arc_update_release_distribution.js','src/arc_v8_storage.js'])assert.equal(nextRead(file),priorRead(file),file);console.log('PASS January classroom workflow direct release identity and unchanged transport/storage');
 }

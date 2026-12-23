@@ -9,8 +9,8 @@
   function closeAt(end,limit){return end&&end<limit?end:limit;}
   // Derive one decision per course enrollment, separately from each Section assignment.
   // All dated future authority remains untouched; ambiguous existing placements are not merged.
-  function academicPlan(schedule,sourceDate,assignments,enrollments){
-    var sourceYearById=new Map(enrollments.map(e=>[e.enrollmentId,e])),choices=new Map(schedule.choices.map(c=>[c.sectionId,c]));
+  function academicPlan(schedule,sourceDate,assignments,enrollments,sections){
+    var sourceYearById=new Map(enrollments.map(e=>[e.enrollmentId,e])),choices=new Map(schedule.choices.map(c=>[c.sectionId,c])),sectionById=new Map(sections.map(s=>[s.sectionId,s]));
     if(choices.size!==schedule.choices.length)fail('INVALID_TRANSITION_CHOICE','Each outgoing Section requires one choice.');
     var academic=[],plans=[],endedAt=previous(schedule.effectiveFrom),outgoingKeys=new Set();
     for(var a of assignments){
@@ -23,18 +23,19 @@
     }
     academic.sort((a,b)=>compare(a.scheduleAssignmentId,b.scheduleAssignmentId));
     var cohortIds=new Set(academic.map(a=>a.scheduleAssignmentId)),cohortEnrollments=new Set(academic.map(a=>a.enrollmentId));
-    var future=assignments.filter(a=>a.lifecycle==='active'&&!cohortIds.has(a.scheduleAssignmentId)&&(!a.effectiveTo||a.effectiveTo>=schedule.effectiveFrom)&&(choices.has(a.sectionId)||cohortEnrollments.has(a.enrollmentId)));
+    var future=assignments.filter(a=>a.lifecycle==='active'&&!cohortIds.has(a.scheduleAssignmentId)&&(!a.effectiveTo||a.effectiveTo>=sourceDate)&&(choices.has(a.sectionId)||cohortEnrollments.has(a.enrollmentId)));
     for(var a of future){
       var choice=choices.get(a.sectionId),e=sourceYearById.get(a.enrollmentId);
-      if(choice&&(!e||choice.action!=='continue'||e.schoolYearId!==schedule.targetSchoolYearId||academic.some(r=>r.action==='continue'&&r.studentId===e.studentId&&r.sourceSectionId===a.sectionId)))fail('PRECONFIGURED_STUDENT_ASSIGNMENT','A separately dated student placement already exists in a selected Section. Review it before applying the transition; no student placement will be overwritten.',{scheduleAssignmentId:a.scheduleAssignmentId,sectionId:a.sectionId});
+      if(choice&&(!a.effectiveTo||a.effectiveTo>=schedule.effectiveFrom)&&(!e||choice.action!=='continue'||e.schoolYearId!==schedule.targetSchoolYearId||(!sectionById.has(a.sectionId)||sectionById.get(a.sectionId).schoolYearId!==schedule.targetSchoolYearId)||academic.some(r=>r.action==='continue'&&r.studentId===e.studentId&&r.sourceSectionId===a.sectionId)))fail('PRECONFIGURED_STUDENT_ASSIGNMENT','A separately dated student placement already exists in a selected Section. Review it before applying the transition; no student placement will be overwritten.',{scheduleAssignmentId:a.scheduleAssignmentId,sectionId:a.sectionId});
     }
     for(var enrollmentId of [...cohortEnrollments].sort(compare)){
-      var e=sourceYearById.get(enrollmentId),rows=academic.filter(r=>r.enrollmentId===enrollmentId),continues=rows.some(r=>r.action==='continue'),sameYear=e.schoolYearId===schedule.targetSchoolYearId,remaining=future.filter(a=>a.enrollmentId===enrollmentId);
-      if(!sameYear&&remaining.length)fail('PRECONFIGURED_STUDENT_ASSIGNMENT','A separately dated placement still uses an outgoing-year Enrollment. Review it before starting the new year.',{enrollmentId});
+      var e=sourceYearById.get(enrollmentId),rows=academic.filter(r=>r.enrollmentId===enrollmentId),continues=rows.some(r=>r.action==='continue'),sameYear=e.schoolYearId===schedule.targetSchoolYearId,closeOn=closeAt(e.enrollmentEnd,rows.map(r=>r.endedAt).sort().pop()),remaining=future.filter(a=>a.enrollmentId===enrollmentId&&(!a.effectiveTo||a.effectiveTo>closeOn));
+      if(!sameYear&&remaining.some(a=>!a.effectiveTo||a.effectiveTo>=schedule.effectiveFrom))fail('PRECONFIGURED_STUDENT_ASSIGNMENT','A separately dated placement still uses an outgoing-year Enrollment. Review it before starting the new year.',{enrollmentId});
       if(continues&&sameYear&&e.enrollmentEnd&&e.enrollmentEnd<schedule.effectiveFrom)fail('ACADEMIC_SCOPE_MISMATCH','An outgoing Enrollment ends before the selected continuation. Review the Enrollment before applying.',{enrollmentId});
       if(continues&&!sameYear&&plans.some(p=>!p.sameYear&&p.continues&&p.studentId===e.studentId&&p.courseId===e.courseId))fail('ACADEMIC_SCOPE_MISMATCH','Multiple outgoing Enrollments would create duplicate target course authority.',{enrollmentId});
       if(continues&&!sameYear&&enrollments.some(x=>x.enrollmentId!==enrollmentId&&x.studentId===e.studentId&&x.courseId===e.courseId&&x.schoolYearId===schedule.targetSchoolYearId&&x.lifecycle==='active'&&(!x.enrollmentEnd||x.enrollmentEnd>=schedule.effectiveFrom)))fail('PRECONFIGURED_STUDENT_ASSIGNMENT','A target-year Enrollment is already configured. Review it before applying the transition.',{enrollmentId});
-      plans.push({enrollmentId,studentId:e.studentId,courseId:e.courseId,sameYear,continues,keepEnrollment:sameYear&&(continues||remaining.length>0),enrollmentRevision:e.revision,enrollmentStart:e.enrollmentStart,enrollmentEnd:e.enrollmentEnd||null,closeOn:closeAt(e.enrollmentEnd,rows.map(r=>r.endedAt).sort().pop())});
+      if(!sameYear&&remaining.length)closeOn=closeAt(e.enrollmentEnd,remaining.map(a=>a.effectiveTo).concat(closeOn).sort().pop());
+      plans.push({enrollmentId,studentId:e.studentId,courseId:e.courseId,sameYear,continues,keepEnrollment:sameYear&&(continues||remaining.length>0),enrollmentRevision:e.revision,enrollmentStart:e.enrollmentStart,enrollmentEnd:e.enrollmentEnd||null,closeOn:closeOn});
     }
     // Freeze the identity, scope, dates and revisions of future/untouched rows
     // participating in decisions so changes invalidate the prepared recovery.
@@ -46,7 +47,7 @@
       var schedule=await administration.previewSemesterTransition(input);if(!schedule.ready)return{ready:false,reason:schedule.reason,schedule:schedule,academic:[],pacing:'not-mutated'};
       var sourceDate=input&&input.sourceDate||previous(schedule.effectiveFrom);
       if(!dated(sourceDate)||sourceDate>=schedule.effectiveFrom)fail('INVALID_TRANSITION_DATE','The outgoing snapshot must precede the target Semester.');
-      var plan=academicPlan(schedule,sourceDate,await storage.query(S.scheduleAssignments),await storage.query(S.enrollments));
+      var plan=academicPlan(schedule,sourceDate,await storage.query(S.scheduleAssignments),await storage.query(S.enrollments),await storage.query(S.sections));
       return Object.assign({ready:true,schedule:schedule,sourceDate:sourceDate,pacing:'owned-by-curriculum-pacing-boundary',studentIdentityPreserved:true,historyAppendFirst:true},plan);
     }
     async function prepareRecovery(input){var p=await preview(input);if(!p.ready)return p;var recovery=await backup.exportBackup({purpose:'pre-semester-transition'});if(!recovery.verification||!recovery.verification.verified)fail('VERIFIED_RECOVERY_REQUIRED','Semester Transition requires a verified complete recovery package.');var adminRecovery=await administration.prepareRecovery(),token=storage.generateId();prepared.set(token,{preview:p,recovery:recovery,adminRecoveryToken:adminRecovery.token,used:false});return{ready:true,token:token,preview:p,recovery:{filename:recovery.filename,checksum:recovery.package.manifest.packageIntegrity.checksum,verified:true}};}
@@ -56,7 +57,7 @@
       try{
         var scheduleResult=await administration.applySemesterTransition(input,p.adminRecoveryToken),resultBySource=new Map(scheduleResult.results.map(x=>[x.sourceSectionId,x]));
         var academic=await storage.transaction([S.students,S.enrollments,S.scheduleAssignments,S.sections],async function(tx){
-          var current=academicPlan(fresh.schedule,fresh.sourceDate,await tx.query(S.scheduleAssignments),await tx.query(S.enrollments));
+          var current=academicPlan(fresh.schedule,fresh.sourceDate,await tx.query(S.scheduleAssignments),await tx.query(S.enrollments),await tx.query(S.sections));
           if(JSON.stringify(current)!==JSON.stringify({academic:fresh.academic,enrollmentPlans:fresh.enrollmentPlans,retained:fresh.retained}))fail('WRITE_CONFLICT','Student academic context changed before Semester Transition.');
           var out=[],targets=new Map();
           // End only the outgoing cohort; never lengthen a pre-existing dated end.

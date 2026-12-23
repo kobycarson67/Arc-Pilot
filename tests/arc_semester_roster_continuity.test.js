@@ -42,6 +42,13 @@ async function roster(f,section,day=target){return (await f.academic.rosterForSe
   f=fixture({future:[conflict]});let before=f.snapshot();await assert.rejects(f.coordinator.prepareRecovery(f.input),e=>e.code==='PRECONFIGURED_STUDENT_ASSIGNMENT');assert.deepEqual(f.snapshot(),before);assert.equal(f.adminWrites(),0);
  }
  f=fixture();const prepared=await f.coordinator.prepareRecovery(f.input);const row=f.maps[S.scheduleAssignments].get('a1');f.put(S.scheduleAssignments,{...row,revision:2});await assert.rejects(f.coordinator.apply(f.input,prepared.token),e=>e.code==='WRITE_CONFLICT');assert.equal(f.adminWrites(),0);
+ // A distinct, unchosen placement in the interval between semesters remains exact.
+ f=fixture({actions:['end','end'],bounded:true});const gapEnrollment=f.maps[S.enrollments].get('e1');const gap={...f.maps[S.scheduleAssignments].get('a1'),scheduleAssignmentId:'gap',sectionId:'external',effectiveFrom:'2026-12-12',effectiveTo:'2026-12-20'};f.put(S.scheduleAssignments,gap);
+ // Close both source assignments earlier than the separate gap placement ends.
+ f.put(S.scheduleAssignments,{...f.maps[S.scheduleAssignments].get('b1'),effectiveTo:sourceDate});await f.apply();assert.deepEqual(f.maps[S.enrollments].get('e1'),gapEnrollment);assert.deepEqual(f.maps[S.scheduleAssignments].get('gap'),gap);assert.deepEqual(await roster(f,'external','2026-12-20'),['fictional-1']);
+ // A future enrollment in a source Section being replaced with a new-year ID cannot silently remain in the old Section.
+ f=fixture({crossYear:true,future:[{id:'future-cross-year',enrollmentId:'future',sectionId:'a',effectiveFrom:target}]});f.put(S.enrollments,{...f.maps[S.enrollments].get('future'),schoolYearId:'next-y'});await assert.rejects(f.coordinator.prepareRecovery(f.input),e=>e.code==='PRECONFIGURED_STUDENT_ASSIGNMENT');assert.equal(f.adminWrites(),0);
+ f=fixture({future:[{id:'future-stale',enrollmentId:'future',sectionId:'a',effectiveFrom:'2027-01-11'}]});const stale=await f.coordinator.prepareRecovery(f.input);f.put(S.scheduleAssignments,{...f.maps[S.scheduleAssignments].get('future-stale'),revision:2});await assert.rejects(f.coordinator.apply(f.input,stale.token),e=>e.code==='WRITE_CONFLICT');assert.equal(f.adminWrites(),0);
  f=fixture();let before=f.snapshot();f.fail();await assert.rejects(f.apply(),e=>e.rollback&&e.rollback.restored);assert.deepEqual(f.snapshot(),before);assert.equal(f.restores(),1);
  console.log('PASS shared enrollment, both orders, fresh/end, cross-year/different courses, dated cohort, future placement protection, stale guard and rollback');
 })().catch(e=>{console.error(e);process.exitCode=1});

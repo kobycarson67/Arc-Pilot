@@ -4772,9 +4772,40 @@ function saveStudentTechnical(i, statusWasChanged = false) {
     save();
     openStudentTechnical(i);
 }
+// Keep each dated worksheet/test occurrence distinct from its reusable bank version.
+function classTechnicalOccurrences(sec,roster) {
+    if(!sec||!batchAAuthorityActive())return [];
+    const p=batchAAuthorityRuntime.projectionCache.get(),assignments=new Map((p.snapshot.activityAssignments||[]).map(a=>[a.assignmentId,a])),groups=new Map();
+    for(const st of roster){
+        const scope=p.scopeForStudent(st.id,sec.id);if(!scope)continue;
+        for(const rec of st.tech||[]){
+            const auth=rec._authority,sa=auth&&auth.studentActivity,a=sa&&assignments.get(sa.assignmentId),def=auth&&auth.definition,v=auth&&auth.version;
+            if(!a||!sa||!def||!v||a.sectionId!==sec.id||a.versionId!==sa.versionId||v.versionId!==sa.versionId||v.definitionId!==def.definitionId||sa.studentId!==st.id||sa.enrollmentId!==scope.enrollmentId||sa.lifecycle!=="active"||a.lifecycle!=="active"||sa.assignmentState!=="active"||!["Technical Assignment","Test"].includes(def.type)||!/^\d{4}-\d{2}-\d{2}$/.test(a.assignedDate))continue;
+            const id=JSON.stringify([sec.id,a.versionId,a.assignedDate,a.occurrenceKey&&a.occurrenceKey===sa.occurrenceKey?a.occurrenceKey:a.assignmentId]);
+            if(!groups.has(id))groups.set(id,{id,versionId:a.versionId,title:v.titleSnapshot||rec.name||def.title,type:def.type,pointsPossible:rec.pointsPossible,date:a.assignedDate,standard:rec.standard,daySpecific:rec.daySpecific,label:a.occurrenceLabel||a.sessionKey||"",byStudent:new Map()});
+            const rs=groups.get(id).byStudent;rs.set(st.id,rs.has(st.id)?null:rec);
+        }
+    }
+    return [...groups.values()].sort((a,b)=>a.date.localeCompare(b.date)||String(a.title).localeCompare(String(b.title))||String(a.label).localeCompare(String(b.label))||a.id.localeCompare(b.id));
+}
+function renderAuthoritativeTechnicalScoring(sec) {
+    const roster=sectionStudents(sec.id),all=classTechnicalOccurrences(sec,roster),pending=all.filter(g=>roster.some(st=>{const rec=g.byStudent.get(st.id);return rec&&!["completed","ne","withdrawn","excused"].includes(rec.status);})),visible=window.showResolvedTechnicalQueue?all:pending;
+    if(!visible.some(x=>x.id===window.activeTechnicalAssessmentId))window.activeTechnicalAssessmentId=visible.length?visible[0].id:null;
+    const selected=visible.find(x=>x.id===window.activeTechnicalAssessmentId),edits=[],bank=selected&&technicalLibrary(sec.course).find(x=>x.id===selected.versionId);
+    const selector=visible.length?'<select aria-label="Assessment occurrence" onchange="window.activeTechnicalAssessmentId=this.value;renderTechnicalScoring()">'+visible.map(g=>'<option value="'+escapePhotoText(g.id)+'" '+(selected&&g.id===selected.id?'selected':'')+'>'+escapePhotoText(g.title+' · '+g.date+(g.label?' · '+g.label:""))+'</option>').join('')+'</select>':'';
+    const rows=selected?roster.map(st=>{
+        const rec=selected.byStudent.get(st.id);if(!rec)return '<div class="student"><b>'+escapePhotoText(st.name)+'</b><span class="small">Not assigned or ambiguous — no grading action</span><button class="btn" onclick="openStudentFromTechnical(\''+escapePhotoText(st.id)+'\')">Open Student</button></div>';
+        const sa=rec._authority.studentActivity;edits.push({studentId:st.id,sectionId:sec.id,schoolDate:dateKey(),enrollmentId:sa.enrollmentId,assignmentId:sa.assignmentId,studentActivityId:sa.studentActivityId,revision:sa.revision,occurrenceId:selected.id});
+        const ctx=technicalAttendanceContext(st,selected,rec,sec.id),recommendation=ArcV8Activity.attendanceRecommendation(ctx.status||ctx.label),line=selected.daySpecific?'<br><span class="small">Attendance: '+escapePhotoText(ctx.label)+'</span><br><span class="pill '+(recommendation.requiresConfirmation?'warn':'')+'">'+escapePhotoText(recommendation.label)+'</span>':'';
+        return '<div class="student"><div><b>'+escapePhotoText(st.name)+'</b><br><span class="small">'+escapePhotoText(techStatusLabel(rec.status))+'</span>'+line+'</div><div><label class="small">Earned / '+escapePhotoText(String(rec.pointsPossible))+'</label><br><input id="classTechEarned_'+escapePhotoText(st.id)+'" type="number" min="0" max="'+escapePhotoText(String(rec.pointsPossible))+'" step="0.5" value="'+escapePhotoText(rec.pointsEarned==null?"":String(rec.pointsEarned))+'" style="width:100px;padding:8px"></div><div><label class="small">Status</label><br><select id="classTechStatus_'+escapePhotoText(st.id)+'" style="padding:8px">'+technicalStatusOptions(rec.status)+'</select></div><div class="wide"><b>'+escapePhotoText(techScoreDisplay(rec))+'</b>'+(technicalAttendanceReason(rec)?'<br><span class="small">'+escapePhotoText(technicalAttendanceReason(rec))+'</span>':'')+(selected.standard?'<br><span class="small">'+escapePhotoText(selected.standard)+'</span>':'')+'</div><button class="btn" onclick="openStudentFromTechnical(\''+escapePhotoText(st.id)+'\')">Open Student</button></div>';
+    }).join(""):"";
+    document.getElementById("app").innerHTML='<button class="btn" onclick="renderRoster()">← Back to Roster</button><div class="row"><div><h2>'+sec.period+ordinal(sec.period)+' Period — Technical Scoring</h2><div class="small">'+escapePhotoText(sec.name)+' • '+roster.length+' students • '+pending.length+' unresolved occurrences</div></div><div><button class="btn" onclick="window.showResolvedTechnicalQueue=!window.showResolvedTechnicalQueue;renderTechnicalScoring()">'+(window.showResolvedTechnicalQueue?'Show Active Queue':'Show Completed / Resolved')+'</button> <button class="btn primary" onclick="showCreateClassTechnical()">+ New Assessment</button></div></div><div class="card"><h3>Assessment occurrence</h3>'+selector+(selected?'<p>'+escapePhotoText(selected.type+' • '+selected.date)+(selected.label?' • '+escapePhotoText(selected.label):'')+'</p>'+(bank?'<div class="small">Manage reusable bank definition separately: <button class="btn" onclick="showTechnicalTemplateEditor(\'edit\',\''+escapePhotoText(bank.id)+'\',\''+escapePhotoText(sec.course)+'\',\'class\')">Edit</button> <button class="btn" onclick="showTechnicalTemplateEditor(\'copy\',\''+escapePhotoText(bank.id)+'\',\''+escapePhotoText(sec.course)+'\',\'class\')">Copy</button></div>':''):all.length?'<p>No unresolved Technical assignments. Use Show Completed / Resolved to see past scores.</p>':'<p>No Technical assessments are assigned.</p>')+'</div>'+(selected?'<p class="small">Each date or session is scored separately. Use Open Student for a private individual view.</p><div class="roster">'+rows+'</div>':'');
+    for(const ref of edits)for(const [prefix,action] of [["classTechEarned_","saveClassTechScore"],["classTechStatus_","saveClassTechStatus"]]){const control=document.getElementById(prefix+ref.studentId);if(control)control.addEventListener("change",()=>{if(control.isConnected&&navCurrentView==="technical"&&(activeSection()||{}).id===ref.sectionId&&dateKey()===ref.schoolDate&&window.activeTechnicalAssessmentId===ref.occurrenceId)window[action](ref.studentId,ref);});}
+}
 function renderTechnicalScoring() {
     var _a;
     navMark("technical", navViewLabel("technical"));
+    if(batchAAuthorityActive()){const sec=activeSection();if(!sec)return renderRoster();return renderAuthoritativeTechnicalScoring(sec);}
     ensureTechnicalData();
     let sec = activeSection();
     if (!sec)
@@ -5480,7 +5511,14 @@ async function p6RouteAuthoritative(name, args) {
         return result;
     }
     if (name === "saveStudentTechnical") { item=current&&current.tech[args[0]];if(!item)throw new Error("Technical StudentActivity is required.");let student=current,activityId=item._authority.studentActivity.studentActivityId,status=(document.getElementById("studentTechStatus")||{}).value||item.status,possible=Number((document.getElementById("studentTechPossible")||{}).value||item.pointsPossible),earned=(document.getElementById("studentTechEarned")||{}).value;return saveTechnicalAndRefresh(student,item,status,earned,possible,()=>{if(current&&current.id===student.id){current=batchAAuthorityRuntime.projectionCache.get().overlayStudent(current);let index=current.tech.findIndex(x=>x._authority&&x._authority.studentActivity.studentActivityId===activityId);if(index>=0)openStudentTechnical(index);}}); }
-    if (name === "saveClassTechScore" || name === "saveClassTechStatus") { let student=allStudents().find(x=>x.id===args[0]),entry=student&&student.tech.find(x=>x.templateId===args[1]);if(!entry)throw new Error("Technical StudentActivity is required.");let earned=(document.getElementById("classTechEarned_"+student.id)||{}).value,status=name==="saveClassTechStatus"?((document.getElementById("classTechStatus_"+student.id)||{}).value||entry.status):(earned===""?(entry.status||"assigned"):"completed");return saveTechnicalAndRefresh(student,entry,status,earned,entry.pointsPossible,()=>renderTechnicalScoring()); }
+    if (name === "saveClassTechScore" || name === "saveClassTechStatus") {
+        const ref=args[1],roster=sectionStudents(section.id),student=roster.find(x=>x.id===args[0]);
+        if(!student||!ref||typeof ref!=="object"||ref.sectionId!==section.id||ref.studentId!==student.id||ref.schoolDate!==dateKey()||window.activeTechnicalAssessmentId!==ref.occurrenceId)throw new Error("This Technical occurrence is no longer selected. No changes were saved.");
+        const occurrence=classTechnicalOccurrences(section,roster).find(x=>x.id===ref.occurrenceId),entry=occurrence&&occurrence.byStudent.get(student.id),sa=entry&&entry._authority&&entry._authority.studentActivity;
+        if(!sa||sa.studentActivityId!==ref.studentActivityId||sa.assignmentId!==ref.assignmentId||sa.enrollmentId!==ref.enrollmentId||sa.revision!==ref.revision)throw new Error("Assigned work changed. Reopen the exact occurrence before grading.");
+        const earned=(document.getElementById("classTechEarned_"+student.id)||{}).value,status=name==="saveClassTechStatus"?((document.getElementById("classTechStatus_"+student.id)||{}).value||entry.status):(earned===""?(entry.status||"assigned"):"completed");
+        return saveTechnicalAndRefresh(student,entry,status,earned,entry.pointsPossible,()=>{if(navCurrentView==="technical"&&(activeSection()||{}).id===ref.sectionId&&dateKey()===ref.schoolDate)renderTechnicalScoring();});
+    }
 
     if (name === "setStudentProjectNeed") { payload = batchAProjectPayload(args[1]); return routeProjectTechnicalAuthority("project-need", Object.assign(payload, { need: args[2], occurredAt: now, actor: "Instructor", note: "Normal ARC instructor update" })); }
     if (name === "setStudentProjectStage") { payload=batchAProjectPayload(args[1]);let op=await projectTechnicalAuthorityAdapter.runV8("project-projection",payload),stage=(payload&&((current.projects||[]).find(x=>x.id===args[1])||{}).stages||[]).find(x=>x.id===args[2]);if(!stage)throw new Error("Exact Project stage is required.");return routeProjectTechnicalAuthority("project-checkpoint",Object.assign(payload,{buildId:op.studentProject.activeBuild.buildId,checkpointCode:stage.id,eventType:"Entered",occurredAt:now,actor:"Instructor"})); }

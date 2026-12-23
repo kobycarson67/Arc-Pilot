@@ -41,7 +41,7 @@
       if(plan.length!==1||!plan[0].periodCode)return null;
       used.add(String(plan[0].periodCode));
       for(var row of out){var section=sections.find(function(s){return s.sectionId===row.sectionId&&s.lifecycle==='active';});
-        if(!section||!row.periodCode||seen.has(row.sectionId)||used.has(String(row.periodCode)))return null;
+        if(!section||section.schoolYearId!==sem.schoolYearId||!row.periodCode||seen.has(row.sectionId)||used.has(String(row.periodCode)))return null;
         seen.add(row.sectionId);used.add(String(row.periodCode));choices.push({sectionId:section.sectionId,name:section.displayName,courseId:section.courseId,periodCode:String(row.periodCode),expectedRevision:section.revision,placementId:row.id,placementRevision:row.revision});}
       if(!choices.length)return null;
       choices.sort(function(a,b){return Number(a.periodCode)-Number(b.periodCode)||a.sectionId.localeCompare(b.sectionId);});
@@ -54,7 +54,7 @@
       var targetRows=rows.filter(function(r){return r.lifecycle==='active'&&r.schoolYearId===target.schoolYearId&&r.effectiveFrom<=target.endDate&&(!r.effectiveTo||r.effectiveTo>=target.startDate);});
       var targetPlanning=planning.filter(function(r){return r.lifecycle==='active'&&r.schoolYearId===target.schoolYearId&&r.effectiveFrom<=target.endDate&&(!r.effectiveTo||r.effectiveTo>=target.startDate);});
       var year=years.find(function(y){return y.schoolYearId===target.schoolYearId;});
-      var overlappingWeekly=modes.filter(function(r){return r.lifecycle==='active'&&r.isDefault&&r.effectiveFrom<=target.endDate&&(!r.effectiveTo||r.effectiveTo>=target.startDate);}),weekly=overlappingWeekly.filter(function(r){return r.effectiveFrom<=target.startDate&&(!r.effectiveTo||r.effectiveTo>=target.endDate);});
+      var overlappingWeekly=modes.filter(function(r){return r.lifecycle==='active'&&r.isDefault&&r.effectiveFrom<=target.endDate&&(!r.effectiveTo||r.effectiveTo>=target.startDate);}),weekly=overlappingWeekly.filter(function(r){return r.effectiveFrom<=target.startDate&&(!r.effectiveTo||r.effectiveTo>=target.endDate)&&r.week&&DAYS.some(function(day){var slot=r.week[day];return slot&&slot.bellScheduleId&&['regular','open_shop','special'].includes(slot.instructionMode);});});
       pairs.push({source:outgoing,target:{semesterId:target.semesterId,schoolYearId:target.schoolYearId,schoolYearLabel:year.label,label:target.label,startDate:target.startDate,endDate:target.endDate},targetConfigured:targetRows.length>0||targetPlanning.length>0,weeklyConfigured:weekly.length===1&&overlappingWeekly.length===1,weeklyPartial:overlappingWeekly.length>0&&!(weekly.length===1&&overlappingWeekly.length===1)});
     }
     return pairs;

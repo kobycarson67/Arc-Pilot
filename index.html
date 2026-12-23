@@ -3227,7 +3227,7 @@ function showBoothSelector(studentId) {
 }
 function supplementalBoothPickerCurrent(o,shown){
     const sec=activeSection();
-    if(!o||!shown||document.getElementById('boothSelector')!==o||o._arcVisit!==shown||navCurrentView!=='roster'||(navMark.revision||0)!==shown.navigationRevision||!sec||sec.id!==shown.physicalSectionId||dateKey()!==shown.schoolDate)return false;
+    if(!o||!shown||document.getElementById('boothSelector')!==o||o._arcVisit!==shown||!['roster','booths'].includes(shown.navigationView)||navCurrentView!==shown.navigationView||(navMark.revision||0)!==shown.navigationRevision||!sec||sec.id!==shown.physicalSectionId||dateKey()!==shown.schoolDate)return false;
     const student=fastRosterPhysicalPresence(sec).students.find(x=>x.id===shown.studentId),session=student&&student._supplementalSession;
     return !!(session&&session.supplementalSessionId===shown.supplementalSessionId&&session.homeEnrollmentId===shown.enrollmentId&&session.physicalSectionId===shown.physicalSectionId&&String(session.physicalSessionId)===String(shown.physicalSessionId)&&session.schoolDate===shown.schoolDate&&session.activeState==='active'&&session.lifecycle==='active'&&!session.endedAt);
 }
@@ -3238,7 +3238,7 @@ function showSupplementalVisitorBoothSelector(student) {
     const definitions=(snapshot.boothDefinitions||[]).filter(x=>x.lifecycle==='active'),assignments=snapshot.boothAssignments||[],issues=snapshot.boothIssues,active=assignments.find(x=>x.studentId===student.id&&x.supplementalSessionId===session.supplementalSessionId&&x.activeState==='active'&&x.lifecycle==='active');
     closeBoothOverlay();
     const o=document.createElement('div');o.id='boothSelector';o.className='modal show';
-    const shown=Object.freeze({studentId:student.id,enrollmentId:session.homeEnrollmentId,supplementalSessionId:session.supplementalSessionId,physicalSectionId:session.physicalSectionId,physicalSessionId:session.physicalSessionId,schoolDate:session.schoolDate,navigationRevision:navMark.revision||0});o._arcVisit=shown;
+    const shown=Object.freeze({studentId:student.id,enrollmentId:session.homeEnrollmentId,supplementalSessionId:session.supplementalSessionId,physicalSectionId:session.physicalSectionId,physicalSessionId:session.physicalSessionId,schoolDate:session.schoolDate,navigationView:navCurrentView,navigationRevision:navMark.revision||0});o._arcVisit=shown;
     const choices=definitions.map((b,index)=>{
         const occupant=assignments.find(x=>x.boothId===b.boothId&&x.activeState==='active'&&x.lifecycle==='active'),open=issues.filter(x=>x.boothId===b.boothId&&ArcV8BoothOperations.isOpenIssue(x)),blocked=open.some(ArcV8BoothOperations.isBlockingIssue),assigned=active&&active.boothId===b.boothId;
         const label=blocked?'Unavailable - resolve blocking issue':occupant?(assigned?'Assigned to this visitor':'Occupied'):active?'End current assignment first':'Available';
@@ -3255,7 +3255,7 @@ async function finishSupplementalBoothMutation(o,shown){
     const selected=activeSection(),day=dateKey();
     try{await refreshBatchAProjection({day,selectedSectionId:selected&&selected.id});}
     catch(error){if(supplementalBoothPickerCurrent(o,shown)){o.remove();alert('Booth change saved, but the roster did not refresh. Reopen Fast Roster to review it. Do not repeat the change.');}return;}
-    if(supplementalBoothPickerCurrent(o,shown)){o.remove();renderRoster();}
+    if(supplementalBoothPickerCurrent(o,shown)){o.remove();if(shown.navigationView==='booths')showBoothManager();else renderRoster();}
 }
 async function assignSupplementalVisitorBooth(shown,boothId,o){
     if(!supplementalBoothPickerCurrent(o,shown))return alert('This visitor or class has changed. Reopen the booth picker for the current visit.');

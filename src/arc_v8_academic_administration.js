@@ -30,6 +30,35 @@
   function normalizeDayType(value,nullable){var type=text(value);if(nullable&&!type)return null;if(type==='Instructional')type='school';if(type==='Noninstructional')type='no_school';if(!DAY_TYPES.includes(type))fail('INVALID_CALENDAR_DAY','Calendar day type is unsupported.',{dayType:value});return type;}
   function normalizeInstructionMode(value,dayType,fallback){var mode=text(value)||fallback;if(!INSTRUCTION_MODES.includes(mode))fail('INVALID_INSTRUCTION_MODE','Instruction mode is unsupported.',{instructionMode:value});return dayType&&dayType!=='school'?'none':mode;}
   function sortBy(fields){return function(a,b){for(var i=0;i<fields.length;i++){var x=String(a[fields[i]]==null?'':a[fields[i]]),y=String(b[fields[i]]==null?'':b[fields[i]]);if(x!==y)return x.localeCompare(y);}return String(a.id).localeCompare(String(b.id));};}
+  // Explicit outgoing/target readiness is independent of today's teaching-day view.
+  function transitionSourceModel(input){
+    input=input||{};var years=input.schoolYears||[],semesters=input.semesters||[],sections=input.sections||[],rows=input.sectionPlacements||[],planning=input.planningPlacements||[],modes=input.scheduleModes||[],bindings=input.bindings||{};
+    function uniqueBound(family,id){var map=bindings[family]||{},keys=Object.keys(map).filter(function(k){return String(map[k])===String(id);});return keys.length===1?keys[0]:null;}
+    function activeAt(row,day){return row.lifecycle==='active'&&row.effectiveFrom<=day&&(!row.effectiveTo||row.effectiveTo>=day);}
+    var bound=semesters.filter(function(s){return s.lifecycle==='active'&&s.startDate&&s.endDate&&s.startDate<=s.endDate&&uniqueBound('semesters',s.semesterId)&&years.some(function(y){return y.schoolYearId===s.schoolYearId&&y.lifecycle==='active'&&uniqueBound('schoolYear',y.schoolYearId);});}).sort(sortBy(['startDate','endDate','semesterId']));
+    function sourceFor(sem){
+      var out=rows.filter(function(r){return r.semesterId===sem.semesterId&&r.schoolYearId===sem.schoolYearId&&activeAt(r,sem.endDate);}),plan=planning.filter(function(r){return r.semesterId===sem.semesterId&&r.schoolYearId===sem.schoolYearId&&activeAt(r,sem.endDate);}),seen=new Set(),used=new Set(),choices=[];
+      if(plan.length!==1||!plan[0].periodCode)return null;
+      used.add(String(plan[0].periodCode));
+      for(var row of out){var section=sections.find(function(s){return s.sectionId===row.sectionId&&s.lifecycle==='active';});
+        if(!section||!row.periodCode||seen.has(row.sectionId)||used.has(String(row.periodCode)))return null;
+        seen.add(row.sectionId);used.add(String(row.periodCode));choices.push({sectionId:section.sectionId,name:section.displayName,courseId:section.courseId,periodCode:String(row.periodCode),expectedRevision:section.revision,placementId:row.id,placementRevision:row.revision});}
+      if(!choices.length)return null;
+      choices.sort(function(a,b){return Number(a.periodCode)-Number(b.periodCode)||a.sectionId.localeCompare(b.sectionId);});
+      return {semesterId:sem.semesterId,schoolYearId:sem.schoolYearId,label:sem.label,sourceDate:sem.endDate,planningPeriodCode:String(plan[0].periodCode),planningPlacementId:plan[0].id,planningPlacementRevision:plan[0].revision,choices:choices};
+    }
+    var pairs=[];
+    for(var at=0;at<bound.length-1;at++){var source=bound[at],target=bound[at+1];
+      if(target.startDate<=source.endDate||input.today&&target.endDate<input.today)continue;
+      var outgoing=sourceFor(source);if(!outgoing)continue;
+      var targetRows=rows.filter(function(r){return r.lifecycle==='active'&&r.schoolYearId===target.schoolYearId&&r.effectiveFrom<=target.endDate&&(!r.effectiveTo||r.effectiveTo>=target.startDate);});
+      var targetPlanning=planning.filter(function(r){return r.lifecycle==='active'&&r.schoolYearId===target.schoolYearId&&r.effectiveFrom<=target.endDate&&(!r.effectiveTo||r.effectiveTo>=target.startDate);});
+      var year=years.find(function(y){return y.schoolYearId===target.schoolYearId;});
+      var weekly=modes.filter(function(r){return r.lifecycle==='active'&&r.isDefault&&r.effectiveFrom<=target.startDate&&(!r.effectiveTo||r.effectiveTo>=target.endDate);});
+      pairs.push({source:outgoing,target:{semesterId:target.semesterId,schoolYearId:target.schoolYearId,schoolYearLabel:year.label,label:target.label,startDate:target.startDate,endDate:target.endDate},targetConfigured:targetRows.length>0||targetPlanning.length>0,weeklyConfigured:weekly.length===1});
+    }
+    return pairs;
+  }
   function create(options){
     options=options||{};
     var storage=options.storage,actor=text(options.actor),now=options.now||function(){return new Date().toISOString();};
@@ -196,5 +225,5 @@
     async function summary(){var all=await storage.query(S.infrastructure),out={bellSchedules:[],scheduleModes:[],calendarDays:[],calendarEvents:[],dateOverrides:[],sectionPlacements:[],planningPlacements:[],audit:[]};var map={[KINDS.bell]:'bellSchedules',[KINDS.mode]:'scheduleModes',[KINDS.day]:'calendarDays',[KINDS.event]:'calendarEvents',[KINDS.override]:'dateOverrides',[KINDS.placement]:'sectionPlacements',[KINDS.planning]:'planningPlacements',[KINDS.audit]:'audit'};for(var row of all)if(map[row.authorityType])out[map[row.authorityType]].push(row);for(var key of Object.keys(out))out[key].sort(sortBy(['schoolDate','effectiveFrom','startDate','name','label','occurredAt','id']));return clone(out);}
     return{prepareRecovery:prepareRecovery,createBellSchedule:createBellSchedule,updateBellTime:updateBellTime,createScheduleMode:createScheduleMode,createCalendarDay:createCalendarDay,createCalendarEvent:createCalendarEvent,saveDateOverride:saveDateOverride,createDateOverride:createDateOverride,applyDateOverrideRange:applyDateOverrideRange,clearDateOverride:clearDateOverride,retireCalendarEvent:retireCalendarEvent,createSectionPlacement:createSectionPlacement,createPlanningPlacement:createPlanningPlacement,movePlanningPeriod:movePlanningPeriod,moveSectionPeriod:moveSectionPeriod,correctAuthority:reviseAuthority,correctSchoolYear:function(idValue,revision,changes,reason,token){return correctAcademic(S.schoolYears,'schoolYearId',idValue,revision,changes,reason,token);},correctSemester:function(idValue,revision,changes,reason,token){return correctAcademic(S.semesters,'semesterId',idValue,revision,changes,reason,token);},correctGradingPeriod:function(idValue,revision,changes,reason,token){return correctAcademic(S.gradingPeriods,'gradingPeriodId',idValue,revision,changes,reason,token);},scheduleForDate:scheduleForDate,placementForSection:placementForSection,planningForDate:planningForDate,planningHistory:planningHistory,previewSemesterTransition:previewSemesterTransition,applySemesterTransition:applySemesterTransition,summary:summary,kinds:KINDS,days:DAYS,dayTypes:DAY_TYPES,instructionModes:INSTRUCTION_MODES};
   }
-  return{create:create,KINDS:KINDS,DAYS:DAYS,DAY_TYPES:DAY_TYPES,INSTRUCTION_MODES:INSTRUCTION_MODES};
+  return{create:create,transitionSourceModel:transitionSourceModel,KINDS:KINDS,DAYS:DAYS,DAY_TYPES:DAY_TYPES,INSTRUCTION_MODES:INSTRUCTION_MODES};
 }));

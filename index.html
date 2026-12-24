@@ -3218,12 +3218,32 @@ function boothBadgeHtml(st, sec) {
     let a = sec ? activeBoothAssignment(st.id, sec.id) : null, booth = a ? boothById(a.boothId) : null, cls = booth && booth.status !== "ready" ? (booth.status === "unavailable" ? " unavailable" : " review") : "";
     return '<button class="booth-badge' + (booth ? cls : ' unassigned') + '" onclick="showBoothSelector(\'' + st.id + '\')">' + (booth ? escapePhotoText(booth.name).toUpperCase() : "ASSIGN BOOTH") + '</button>';
 }
+function scheduledBoothContext(studentId,sec,day){
+    const projection=academicConsumerProjection(day),scopes=projection.scopesForStudent(studentId).filter(x=>x.sectionId===sec.id);
+    if(scopes.length!==1||!sectionStudents(sec.id).some(x=>x.id===studentId))return null;
+    const x=scopes[0];return JSON.stringify([x.studentId,x.enrollmentId,x.scheduleAssignmentId,x.sectionId,x.courseId,x.schoolYearId,x.semesterId,x.periodCode,x.placementId]);
+}
+function scheduledBoothPickerCurrent(o,shown){
+    const sec=activeSection();
+    if(!o||!shown||o._arcScheduled!==shown||document.getElementById('boothSelector')!==o||!['roster','booths'].includes(shown.navigationView)||navCurrentView!==shown.navigationView||(navMark.revision||0)!==shown.navigationRevision||!sec||sec.id!==shown.sectionId||dateKey()!==shown.schoolDate||state.academicYear!==shown.academicYear||state.semester!==shown.semester)return false;
+    try{return scheduledBoothContext(shown.studentId,sec,shown.schoolDate)===shown.scope&&JSON.stringify(activeBoothAssignment(shown.studentId,shown.sectionId,shown.schoolDate))===shown.prior;}catch(_){return false;}
+}
+function rejectScheduledBoothPicker(o,w){
+    if(w&&document.getElementById('boothWarning')===w)w.remove();
+    if(o&&document.getElementById('boothSelector')===o)o.remove();
+    alert('The Student, class, station, or assignment has changed. Reopen the Booth picker and review current details. No assignment was changed.');
+}
 function showBoothSelector(studentId) {
     closeExpiredBoothAssignments(); let sec = activeSection(), st = allStudents().find(s => s.id === studentId); if (!sec || !st) return;
     let physical = fastRosterPhysicalPresence(sec), physicalStudent = physical.students.find(s => s.id === studentId); if (physicalStudent && physicalStudent._physicalPresence === "temporary_shop_visitor") return showSupplementalVisitorBoothSelector(physicalStudent);
-    let active = activeBoothAssignment(studentId, sec.id), o = document.createElement("div"); o.id = "boothSelector"; o.className = "modal show";
-    o.innerHTML = '<div class="modalbox" style="width:min(760px,100%)" onclick="event.stopPropagation()"><button class="btn close" onclick="closeBoothOverlay()">Close</button><h2>' + escapePhotoText(st.name) + ' — Booth</h2><p class="small">Shared booths are allowed. Known issues are shown before assignment.</p><div class="booth-status-grid">' + activeBooths().map(b => { let issues = boothOpenIssues(b.id), occupants = boothOccupants(b.id, sec.id, studentId); return '<button class="btn booth-choice ' + (active && active.boothId === b.id ? 'is-active' : '') + '" onclick="requestBoothAssignment(\'' + studentId + '\',\'' + b.id + '\')"><b>' + escapePhotoText(b.name) + '</b><br><span class="small">' + BOOTH_STATUSES[b.status] + (occupants.length ? ' • ' + occupants.map(x => escapePhotoText(x.name)).join(", ") : '') + (issues.length ? ' • ⚠ ' + issues.length + ' issue' + (issues.length === 1 ? '' : 's') : '') + '</span></button>'; }).join("") + '</div>' + (active ? '<p><button class="btn" style="min-height:48px" onclick="endBoothAssignment(\'' + studentId + '\')">End Assignment</button></p>' : '') + '</div>';
-    o.onclick = e => { if (e.target === o) closeBoothOverlay(); }; document.body.appendChild(o);
+    const day=dateKey();let scope;try{scope=scheduledBoothContext(studentId,sec,day);}catch(_){scope=null;}if(!scope)return alert('This Student no longer has a unique scheduled class context. Reopen Fast Roster.');
+    let active = activeBoothAssignment(studentId, sec.id,day), booths=activeBooths();closeBoothOverlay();let o=document.createElement('div');o.id='boothSelector';o.className='modal show';
+    const shown=Object.freeze({studentId,sectionId:sec.id,schoolDate:day,academicYear:state.academicYear,semester:state.semester,scope,prior:JSON.stringify(active),navigationView:navCurrentView,navigationRevision:navMark.revision||0});o._arcScheduled=shown;
+    o.innerHTML='<div class="modalbox" style="width:min(760px,100%)" onclick="event.stopPropagation()"><button class="btn close" data-scheduled-booth-close>Close</button><h2>'+escapePhotoText(st.name)+' - Booth</h2><p class="small">Shared booths are allowed. Known issues are shown before assignment.</p><div class="booth-status-grid">'+booths.map((b,index)=>{let issues=boothOpenIssues(b.id),occupants=boothOccupants(b.id,sec.id,studentId);return '<button class="btn booth-choice '+(active&&active.boothId===b.id?'is-active':'')+'" data-scheduled-booth-choice="'+index+'"><b>'+escapePhotoText(b.name)+'</b><br><span class="small">'+BOOTH_STATUSES[b.status]+(occupants.length?' | '+occupants.map(x=>escapePhotoText(x.name)).join(', '):'')+(issues.length?' | '+issues.length+' issue'+(issues.length===1?'':'s'):'')+'</span></button>';}).join('')+'</div>'+(active?'<p><button class="btn" style="min-height:48px" data-scheduled-booth-end>End Assignment</button></p>':'')+'</div>';
+    const close=()=>{if(document.getElementById('boothSelector')===o)closeBoothOverlay();};o.querySelector('[data-scheduled-booth-close]').onclick=close;o.onclick=e=>{if(e.target===o)close();};
+    o.querySelectorAll('[data-scheduled-booth-choice]').forEach(button=>{const boothId=booths[Number(button.dataset.scheduledBoothChoice)].id;button.onclick=()=>requestBoothAssignment(shown,boothId,o);});
+    if(active)o.querySelector('[data-scheduled-booth-end]').onclick=()=>endBoothAssignment(shown,o);
+    document.body.appendChild(o);
 }
 function supplementalBoothPickerCurrent(o,shown){
     const sec=activeSection();
@@ -3272,26 +3292,41 @@ async function releaseSupplementalVisitorBooth(boothAssignmentId,revision,shown,
     await finishSupplementalBoothMutation(o,shown);
 }
 function closeBoothOverlay() { let o = document.getElementById("boothSelector"); if (o) o.remove(); let w = document.getElementById("boothWarning"); if (w) w.remove(); }
-function requestBoothAssignment(studentId, boothId) {
-    let sec = activeSection(), st = allStudents().find(s => s.id === studentId), booth = boothById(boothId); if (!sec || !st || !booth) return;
-    let occupants = boothOccupants(boothId, sec.id, studentId), issues = boothOpenIssues(boothId), active = activeBoothAssignment(studentId, sec.id);
-    if (active && active.boothId === boothId) return;
-    let warnings = [];
-    if (booth.status === "unavailable") warnings.push("<b>Unavailable:</b> this booth has been marked unavailable.");
-    else if (booth.status === "review_needed") warnings.push("<b>Review Needed:</b> check this booth before use.");
-    issues.forEach(i => { let resource = (booth.resources || []).find(r => r.id === i.resourceId),view=resource&&boothResourceView(resource); warnings.push("<b>" + (view ? escapePhotoText(view.name) : "Whole booth") + ":</b> " + escapePhotoText(i.description)); });
-    if (occupants.length) warnings.push("<b>Shared booth:</b> " + escapePhotoText(booth.name) + " currently has " + occupants.map(x => escapePhotoText(x.name)).join(", ") + " assigned. Assign " + escapePhotoText(st.name) + " too?");
-    if (!warnings.length) return commitBoothAssignment(studentId, boothId);
-    let o = document.getElementById("boothWarning") || document.createElement("div"); o.id = "boothWarning"; o.className = "modal show";
-    o.innerHTML = '<div class="modalbox" style="width:min(600px,100%)" onclick="event.stopPropagation()"><h2>' + (booth.status === "unavailable" ? "Unavailable Booth" : "Booth Assignment Check") + '</h2><h3>' + escapePhotoText(booth.name) + '</h3>' + warnings.map(x => '<div class="card issue-card ' + (booth.status === "unavailable" ? "unavailable" : "") + '">' + x + '</div>').join("") + '<p class="small">An equipment issue does not automatically make the whole booth unusable. Confirm the planned work is appropriate.</p><div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn" onclick="document.getElementById(\'boothWarning\').remove()">Cancel</button><button class="btn primary" style="min-height:48px" onclick="commitBoothAssignment(\'' + studentId + '\',\'' + boothId + '\')">Assign Anyway</button></div></div>';
-    o.onclick = e => { if (e.target === o) o.remove(); }; if (!o.parentNode) document.body.appendChild(o);
+function scheduledBoothReview(shown,boothId){
+    const booth=boothById(boothId);if(!booth||booth.removedAt)return null;
+    const st=allStudents().find(s=>s.id===shown.studentId);if(!st)return null;
+    const issues=boothOpenIssues(boothId),occupants=boothOccupants(boothId,shown.sectionId,shown.studentId),assigned=state.boothAssignments.filter(a=>a.boothId===boothId&&a.sectionId===shown.sectionId&&a.date===shown.schoolDate&&!a.endedAt),warnings=[];
+    if (booth.status === "unavailable") warnings.push('<b>Unavailable:</b> this booth has been marked unavailable.');
+    else if (booth.status === "review_needed") warnings.push('<b>Review Needed:</b> check this booth before use.');
+    issues.forEach(i=>{let resource=(booth.resources||[]).find(r=>r.id===i.resourceId),view=resource&&boothResourceView(resource);warnings.push('<b>'+(view?escapePhotoText(view.name):'Whole booth')+':</b> '+escapePhotoText(i.description));});
+    if(occupants.length)warnings.push('<b>Shared booth:</b> '+escapePhotoText(booth.name)+' currently has '+occupants.map(x=>escapePhotoText(x.name)).join(', ')+' assigned. Assign '+escapePhotoText(st.name)+' too?');
+    // Bind the exact warning content and source records (not the display name).
+    return{booth,warnings,signature:JSON.stringify([booth,issues,assigned,warnings,st.id,st.name])};
 }
-function commitBoothAssignment(studentId, boothId, source = "instructor") {
-    let sec = activeSection(), student = allStudents().find(s => s.id === studentId), booth = boothById(boothId); if (!sec || !student) return alert("The student or class is no longer available. Reopen Fast Roster and try again."); if (!booth || booth.removedAt) return alert("That booth is no longer available. Choose another booth."); let now = new Date(), result = ArcBoothAssignments.assign(state.boothAssignments, { id: "ba_" + now.getTime() + "_" + Math.random().toString(36).slice(2, 7), studentId, boothId, sectionId: sec.id, period: sec.period, academicYear: state.academicYear, semester: state.semester, date: dateKey(now), startedAt: now.toISOString(), source });
-    if (!result.changed) return closeBoothOverlay(); save(); closeBoothOverlay(); renderRoster();
+function requestBoothAssignment(shown,boothId,picker) {
+    if(!scheduledBoothPickerCurrent(picker,shown))return rejectScheduledBoothPicker(picker,null);
+    const review=scheduledBoothReview(shown,boothId);if(!review)return rejectScheduledBoothPicker(picker,null);
+    const active=activeBoothAssignment(shown.studentId,shown.sectionId,shown.schoolDate);if(active&&active.boothId===boothId)return;
+    const old=document.getElementById('boothWarning');if(old)old.remove();
+    if(!review.warnings.length)return commitBoothAssignment(shown,boothId,picker,null,review.signature);
+    const w=document.createElement('div');w.id='boothWarning';w.className='modal show';
+    w.innerHTML='<div class="modalbox" style="width:min(600px,100%)" onclick="event.stopPropagation()"><h2>'+(review.booth.status==='unavailable'?'Unavailable Booth':'Booth Assignment Check')+'</h2><h3>'+escapePhotoText(review.booth.name)+'</h3>'+review.warnings.map(x=>'<div class="card issue-card '+(review.booth.status==='unavailable'?'unavailable':'')+'">'+x+'</div>').join('')+'<p class="small">An equipment issue does not automatically make the whole booth unusable. Confirm the planned work is appropriate.</p><div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn" data-scheduled-booth-cancel>Cancel</button><button class="btn primary" style="min-height:48px" data-scheduled-booth-confirm>Assign Anyway</button></div></div>';
+    const cancel=()=>{if(document.getElementById('boothWarning')===w)w.remove();};w.querySelector('[data-scheduled-booth-cancel]').onclick=cancel;w.onclick=e=>{if(e.target===w)cancel();};
+    w.querySelector('[data-scheduled-booth-confirm]').onclick=()=>commitBoothAssignment(shown,boothId,picker,w,review.signature);document.body.appendChild(w);
 }
-function endBoothAssignment(studentId) {
-    let sec = activeSection(), now = new Date(), result = sec && ArcBoothAssignments.end(state.boothAssignments, studentId, sec.id, dateKey(now), now.toISOString()); if (!result || !result.changed) return; save(); closeBoothOverlay(); renderRoster();
+function commitBoothAssignment(shown,boothId,picker,warning,signature) {
+    if(warning&&document.getElementById('boothWarning')!==warning)return;
+    if(!scheduledBoothPickerCurrent(picker,shown))return rejectScheduledBoothPicker(picker,warning);
+    const review=scheduledBoothReview(shown,boothId);if(!review||review.signature!==signature||!!review.warnings.length!==!!warning)return rejectScheduledBoothPicker(picker,warning);
+    const sec=activeSection(),now=new Date();if(dateKey(now)!==shown.schoolDate)return rejectScheduledBoothPicker(picker,warning);
+    let result=ArcBoothAssignments.assign(state.boothAssignments,{id:'ba_'+now.getTime()+'_'+Math.random().toString(36).slice(2,7),studentId:shown.studentId,boothId,sectionId:shown.sectionId,period:sec.period,academicYear:shown.academicYear,semester:shown.semester,date:shown.schoolDate,startedAt:now.toISOString(),source:'instructor'});
+    if(!result.changed)return closeBoothOverlay();save();closeBoothOverlay();if(shown.navigationView==='booths')showBoothManager();else renderRoster();
+}
+function endBoothAssignment(shown,picker) {
+    if(!scheduledBoothPickerCurrent(picker,shown))return rejectScheduledBoothPicker(picker,null);
+    if(document.getElementById('boothWarning'))return;
+    const now=new Date();if(dateKey(now)!==shown.schoolDate)return rejectScheduledBoothPicker(picker,null);
+    const result=ArcBoothAssignments.end(state.boothAssignments,shown.studentId,shown.sectionId,shown.schoolDate,now.toISOString());if(!result||!result.changed)return;save();closeBoothOverlay();if(shown.navigationView==='booths')showBoothManager();else renderRoster();
 }
 function showBoothManager() {
     if (!activeSection()) return;

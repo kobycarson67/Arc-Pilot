@@ -29,11 +29,13 @@ function sessionContains(session,value){
 function openIntervalConflict(row,input,excluded){
  if(row.boothAssignmentId===excluded||row.lifecycle==='voided')return false;
  var at=instant(input.startedAt),start=instant(row.startedAt),end=instant(row.endedAt);
- if(start!==null&&end!==null&&end>=start)return end>at;
- if(!validSchoolDate(row.schoolDate)||row.schoolDate>=input.schoolDate)return true;
- // A recorded start at or after the attempted start is contradictory even
- // when an older school-date label is attached to an unknown departure.
- return start!==null&&start>=at;
+ // Inconsistent lifecycle or corrupt retained time evidence must not
+ // masquerade as an explicitly closed visit.
+ if(row.activeState!=='ended'||row.lifecycle!=='ended'||start===null||!validSchoolDate(row.schoolDate))return true;
+ if(end!==null&&end>=start)return end>at;
+ // Only an explicitly ended prior-school-day row with an intentionally
+ // unknown departure is exempt. Keep its null time unchanged.
+ return !(row.endedAt===null&&row.schoolDate<input.schoolDate&&start<at);
 }
 function create(options){options=options||{};var db=options.storage,projectService=options.projectService,now=options.now||function(){return new Date().toISOString();},actor=options.actor||'system';if(!db)throw Error('Booth Operations repository requires storage.');
 function stamp(row,idField,id,lifecycle){var at=now();return Object.assign({},row,{[idField]:id,lifecycle:lifecycle||'active',revision:1,createdAt:at,createdBy:actor,updatedAt:at,updatedBy:actor});}

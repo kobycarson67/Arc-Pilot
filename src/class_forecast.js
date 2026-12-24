@@ -99,9 +99,9 @@
   }
   function build(input){
     input=input||{};
-    var state=input.state||{},section=input.section||{},day=text(input.day),students=arr(input.students),definitions=arr(input.definitions),positions=[];
+    var state=input.state||{},section=input.section||{},day=text(input.day),students=arr(input.students),definitions=arr(input.definitions),positions=[],readAttendance=typeof input.readAttendanceStatus==='function'?input.readAttendanceStatus:function(studentId,sectionId,schoolDate){return attendanceStatus(state,studentId,sectionId,schoolDate);};
     students.forEach(function(student){
-      var visitor=student._physicalPresence==='temporary_shop_visitor',attendance=visitor?'supplemental':attendanceStatus(state,student.id,section.id,day),context=needFor(student,currentActivityFor(state,student,section,day,input.fictional===true)),place=student._authoritativeBooth?{id:student._authoritativeBooth.boothId,name:student._authoritativeBooth.displayName||student._authoritativeBooth.code||'Booth',assignment:student._authoritativeBoothAssignment}:booth(state,student.id,section.id,day);
+      var visitor=student._physicalPresence==='temporary_shop_visitor',attendance=visitor?'supplemental':readAttendance(student.id,section.id,day),context=needFor(student,currentActivityFor(state,student,section,day,input.fictional===true)),place=student._authoritativeBooth?{id:student._authoritativeBooth.boothId,name:student._authoritativeBooth.displayName||student._authoritativeBooth.code||'Booth',assignment:student._authoritativeBoothAssignment}:booth(state,student.id,section.id,day);
       positions.push({studentId:student.id,studentName:student.name,attendance:attendance,present:visitor||isPresent(attendance),temporaryVisitor:visitor,project:context.project,activity:context.activity||null,projectNeed:context.projectNeed||null,need:context.need,actionable:context.actionable,booth:place});
     });
     var needs=positions.filter(function(item){return item.actionable;});

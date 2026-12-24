@@ -3026,7 +3026,7 @@ function applySemesterTransitionLegacy() {
 let schedulePeriodMoveInFlight=false;
 async function requestSchedulePeriodMove(select,sectionId=null) {
     if(!select||!select.isConnected)return;
-    const target=Number(select.value),day=dateKey(),revision=navMark.revision||0,protectedMode=academicAuthorityMode==="V8_AUTHORITATIVE"&&!simulationScenarioAuthorityActive(),scope=sectionId?state.sections.find(s=>s.id===sectionId):null,from=sectionId?scope?.period:state.planningPeriod;
+    const target=Number(select.value),day=dateKey(),revision=navMark.revision||0,protectedMode=academicAuthorityMode==="V8_AUTHORITATIVE"&&!simulationScenarioAuthorityActive(),scope=sectionId?state.sections.find(s=>s.id===sectionId):null,from=sectionId?(scope&&scope.period):state.planningPeriod;
     select.value=String(from||'');
     if(schedulePeriodMoveInFlight||!Number.isInteger(target)||target<1||target>7||!from||target===from||navCurrentView!=='setup')return;
     const active=()=>select.isConnected&&navCurrentView==='setup'&&(navMark.revision||0)===revision&&dateKey()===day;
@@ -3034,10 +3034,10 @@ async function requestSchedulePeriodMove(select,sectionId=null) {
     schedulePeriodMoveInFlight=true;
     select.disabled=true;
     try {
-        let occupant=state.sections.find(s=>s.id!==sectionId&&s.period===target)||null,occupantLabel=occupant?.name||null,review;
+        let occupant=state.sections.find(s=>s.id!==sectionId&&s.period===target)||null,occupantLabel=(occupant&&occupant.name)||null,review;
         if(sectionId&&state.planningPeriod===target)occupantLabel='Planning Period';
         if(protectedMode){
-            const projection=academicConsumerProjection(day),year=projection.schoolYear?.schoolYearId,owner=academicAuthorityRuntime?.scheduleAdmin;
+            const projection=academicConsumerProjection(day),year=(projection.schoolYear&&projection.schoolYear.schoolYearId),owner=(academicAuthorityRuntime&&academicAuthorityRuntime.scheduleAdmin);
             if(!year||!owner)throw Error('Schedule authority is unavailable for this date.');
             const summary=await owner.summary(),onDate=r=>r.schoolYearId===year&&r.lifecycle==='active'&&r.effectiveFrom<=day&&(!r.effectiveTo||r.effectiveTo>=day),rows=summary.sectionPlacements.concat(summary.planningPlacements).filter(onDate);
             if(!active())return;

@@ -5793,7 +5793,6 @@ document.addEventListener("click", function (event) {
 });
 function updateStickyHeaderOffset() { let header = document.querySelector("header"); if (header) document.documentElement.style.setProperty("--arc-header-height", Math.ceil(header.getBoundingClientRect().height) + "px"); }
 function refreshArcTime(now) {
-    let reminderDay = dateKey(now); if (refreshArcTime.reminderDay !== reminderDay && typeof syncNotificationBadge === "function") { refreshArcTime.reminderDay = reminderDay; syncNotificationBadge(); }
     let plan = dayPlan(now), ctx = currentScheduleContext(now), period = ArcTimeLifecycle.periodStatus(now, ctx, bellTimesForResolvedDayPlan(plan), 10), clock = document.getElementById("arcHeaderClock"), cleanup = document.getElementById("arcCleanupBanner");
     if (clock) { clock.textContent = ArcTimeLifecycle.clock(now) + (period ? " · " + period.label : ""); clock.dateTime = now.toISOString(); }
     if (cleanup) cleanup.hidden = !period || period.kind !== "cleanup";

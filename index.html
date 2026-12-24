@@ -887,25 +887,35 @@ function currentScheduleContext(now = new Date()) { ensureScheduleModel(); let p
         return { kind: x.period === state.planningPeriod ? "planning" : "class", period: x.period, label: x.period === state.planningPeriod ? "Planning Period" : `${x.period}${ordinal(x.period)} Period`, time: periodTimeLabelFor(x.period, now), plan };
 } let next = ordered.find(x => timeMinutes(x.start) > min); if (next)
     return { kind: "next", period: next.period, label: next.period === state.planningPeriod ? "Planning Period" : `${next.period}${ordinal(next.period)} Period`, time: periodTimeLabelFor(next.period, now), plan }; return { kind: "between", label: bellSchedule(plan.scheduleId).name, time: instructionModeLabel(plan.instructionMode), plan }; }
-function activeNotifications() { ensureScheduleModel(); return (state.notifications || []).filter(n => !n.completed && !n.dismissed); }
-function notificationDueLabel(n) { if (n.timingType === "planning")
+function activeNotifications() { ensureScheduleModel(); return (state.notifications || []).filter(n => n.type !== "calendar_event" && !n.completed && !n.dismissed).concat(syncCalendarEventNotifications()); }
+function notificationDueLabel(n) { if (n.type === "calendar_event" && n.calendarEventDate) return new Date(n.calendarEventDate + "T12:00:00").toLocaleDateString(undefined, {weekday:"short",month:"short",day:"numeric",year:"numeric"}) + " | " + (n.calendarEventTime ? formatClock(n.calendarEventTime) : "All day"); if (n.timingType === "planning")
     return `Planning Period • ${periodTimeLabel(state.planningPeriod)}`; if (n.timingType === "period")
     return `Before ${n.period}${ordinal(n.period)} Period • ${periodTimeLabel(n.period)}`; if (n.dueAt)
     return new Date(n.dueAt).toLocaleString(); return "Today"; }
-function notificationGroup(n) { let now = new Date(), ctx = currentScheduleContext(now); if (n.timingType === "planning" && (ctx === null || ctx === void 0 ? void 0 : ctx.kind) === "planning")
+function notificationGroup(n) { let now = new Date(); if (n.type === "calendar_event" && n.calendarEventDate) return n.calendarEventDate === dateKey(now) ? "Today" : "Upcoming"; let ctx = currentScheduleContext(now); if (n.timingType === "planning" && (ctx === null || ctx === void 0 ? void 0 : ctx.kind) === "planning")
     return "Now / Current Class"; if (n.timingType === "period" && ctx && (ctx.kind === "class" || ctx.kind === "planning") && ctx.period === n.period)
     return "Now / Current Class"; if (n.timingType === "period" && (ctx === null || ctx === void 0 ? void 0 : ctx.kind) === "next" && ctx.period === n.period)
     return "Before Next Class"; if (n.timingType === "planning")
     return "Planning Period"; if (n.dueAt && new Date(n.dueAt).toDateString() !== now.toDateString())
     return "Upcoming"; return "Today"; }
 function addNotification(n) { ensureScheduleModel(); state.notifications.push(Object.assign({ id: "note_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6), createdAt: new Date().toISOString(), completed: false, dismissed: false }, n)); save(); updateNavigationBar(); }
-function completeNotification(id) { let n = state.notifications.find(x => x.id === id); if (n) {
+// Calendar reminders are read-only projections until the instructor acts.
+function notificationActionRow(id) {
+    let existing = (state.notifications || []).find(x => x.id === id);
+    if (existing && existing.type !== "calendar_event") return existing;
+    let current = syncCalendarEventNotifications().find(x => x.id === id);
+    if (!current) return null;
+    if (!existing) { existing = Object.assign({}, current); state.notifications.push(existing); }
+    else Object.assign(existing, current);
+    return existing;
+}
+function completeNotification(id) { let n = notificationActionRow(id); if (n) {
     n.completed = true;
     n.completedAt = new Date().toISOString();
     save();
     showNotifications();
 } }
-function dismissNotification(id) { let n = state.notifications.find(x => x.id === id); if (n && confirm("Dismiss this reminder?")) {
+function dismissNotification(id) { if (!activeNotifications().some(x => x.id === id) || !confirm("Dismiss this reminder?")) return; let n = notificationActionRow(id); if (n) {
     n.dismissed = true;
     save();
     showNotifications();
@@ -1650,9 +1660,33 @@ function upcomingCalendarItems(limit = 7) { let today = new Date(dateKey() + "T0
     let key = dateKey(d), p = dayPlan(d), ev = calendarEventsForDate(key);
     items.push({ d, p, ev, key, special: p.source === "override" || ev.length > 0 || p.dayType !== "school" || p.scheduleId === "late" });
 } return items; }
-function syncCalendarEventNotifications() { ensureScheduleModel(); let now = new Date(), today = new Date(dateKey(now) + "T00:00:00"); state.calendarEvents.forEach(e => { let eventDate = new Date(e.date + "T00:00:00"), notifyDate = new Date(eventDate); notifyDate.setDate(notifyDate.getDate() - Number(e.remindDaysBefore || 0)); let key = `calendar:${e.id}:${dateKey(notifyDate)}`; if (today >= notifyDate && today <= eventDate && !state.notifications.some(n => n.sourceKey === key)) {
-    state.notifications.push({ id: "note_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6), createdAt: new Date().toISOString(), completed: false, dismissed: false, type: "calendar_event", title: e.title, detail: `${new Date(e.date + "T12:00:00").toLocaleDateString()}${e.time ? " • " + formatClock(e.time) : ""}`, timingType: "today", sourceKey: key });
-} }); }
+function syncCalendarEventNotifications(now = new Date()) {
+    // The dated Calendar projection owns active reminders. Persist only explicit
+    // completion/dismissal; an expired or removed event never deletes old history.
+    ensureScheduleModel();
+    let today = dateKey(now), reminders = [], seen = new Set();
+    for (const e of state.calendarEvents || []) {
+        if (!e || e.id == null || String(e.id).length === 0 || typeof e.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(e.date)) continue;
+        let eventDate = new Date(e.date + "T12:00:00");
+        if (!Number.isFinite(eventDate.getTime()) || dateKey(eventDate) !== e.date) continue;
+        let lead = Number(e.remindDaysBefore || 0);
+        if (!Number.isInteger(lead) || lead < 0) continue;
+        let notifyDate = new Date(eventDate);
+        notifyDate.setDate(notifyDate.getDate() - lead);
+        let starts = dateKey(notifyDate), identity = "calendar-event:" + String(e.id) + ":" + e.date;
+        if (today < starts || today > e.date || seen.has(identity)) continue;
+        seen.add(identity);
+        let legacyKey = "calendar:" + String(e.id) + ":" + starts;
+        let matches = (state.notifications || []).filter(n => n.type === "calendar_event" && (n.sourceKey === identity || (n.calendarEventDate == null && n.sourceKey === legacyKey)));
+        if (matches.some(n => n.completed || n.dismissed)) continue;
+        let existing = matches[0], time = typeof e.time === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(e.time) ? e.time : "";
+        // Stable IDs allow an action to re-resolve the current event without a write
+        // from Dashboard/badge/drawer rendering.
+        let id = existing ? existing.id : "note_calendar_" + encodeURIComponent(identity).replace(/'/g, "%27");
+        reminders.push(Object.assign({}, existing || {id, createdAt:now.toISOString(), completed:false, dismissed:false}, {type:"calendar_event", title:String(e.title || "Calendar event"), sourceKey:identity, calendarEventId:String(e.id), calendarEventDate:e.date, calendarEventTime:time, timingType:"calendar_event", details:""}));
+    }
+    return reminders;
+}
 function calendarAccent(x) { if (x.p.dayType === "holiday" || x.p.dayType === "no_school")
     return "background:#fff1f2;border:2px solid #fda4af"; if (x.p.scheduleId === "late")
     return "background:#fff7ed;border:2px solid #fdba74"; if (x.ev.length || x.p.source === "override")
@@ -1663,7 +1697,7 @@ function dashboardTodayHtml(today, plan, currentClass) { let todayLabel = today.
 function renderMainMenu() {
     navMark("main", "Dashboard");
     ensureScheduleModel();
-    syncCalendarEventNotifications();
+    syncNotificationBadge();
     let today = new Date(), plan = dayPlan(today), ctx = currentScheduleContext(today), academicContext = academicConsumerProjection(dateKey(today), ctx.kind === "class" ? ctx.period : null), currentClass = projectionSectionRecord(academicContext.currentSection, academicContext.currentSectionContext), selectedClass = projectionSectionRecord(academicContext.selectedSection, academicContext.selectedSectionContext);
     let upcoming = upcomingCalendarItems(7).map(x => `<div class="card" style="min-width:135px;flex:1;${calendarAccent(x)}" onclick="editCalendarDay('${x.key}')"><b>${x.d.toLocaleDateString(undefined, { weekday: "short" })}</b><div class="big" style="font-size:20px">${x.d.getDate()}</div><div class="small">${dayTypeLabel(x.p.dayType)}</div>${x.p.dayType === "school" ? `<div class="small">${bellSchedule(x.p.scheduleId).name}</div>${x.p.instructionMode === "open_shop" ? `<div class="small"><b>Open Shop</b></div>` : ""}` : ""}${x.ev.map(e => `<div class="small"><b>📅 ${e.title}</b></div>`).join("")}</div>`).join("");
     let classList = selectedClass ? sectionStudents(selectedClass.id) : [], dashboardForecast = selectedClass ? ArcClassForecast.build({ state, section: selectedClass, students: classList, day: dateKey(), definitions: state.projectBank, fictional: fictionalAssignmentSupported(), readAttendanceStatus: attendanceStatus }) : { pulse: { present: 0, working: 0, needYouNow: 0, activeBooths: 0 } }, pulse = dashboardForecast.pulse;
@@ -2474,8 +2508,8 @@ function openStudentFromSearch(studentId, sectionId) {
     closeNavOverlay();state.activeSectionId=sec.id;state.course=sec.course;
     renderRoster();openStudent(studentId);
 }
-function notificationCard(n) { let s = n.studentId ? allStudents().find(x => x.id === n.studentId) : null; return `<div class="card"><div class="row"><div><span class="pill">${notificationGroup(n)}</span> <b>${n.title}</b><br><span class="small">${notificationDueLabel(n)}${s ? ` • ${s.name}` : ""}</span>${n.details ? `<p>${n.details}</p>` : ""}</div><div style="display:flex;gap:6px;flex-wrap:wrap">${n.type === "behavior_followup" ? `<button class="btn primary" onclick="openBehaviorFromNotification('${n.id}')">Complete Incident Report</button>` : `<button class="btn primary" onclick="completeNotification('${n.id}')">Complete</button>`}<button class="btn" onclick="dismissNotification('${n.id}')">Dismiss</button></div></div></div>`; }
-function showNotifications() { syncCalendarEventNotifications(); let existing = document.getElementById("navOverlay"); if (existing)
+function notificationCard(n) { let s = n.studentId ? allStudents().find(x => x.id === n.studentId) : null; return `<div class="card"><div class="row"><div><span class="pill">${notificationGroup(n)}</span> <b>${n.type === "calendar_event" ? escapePhotoText(n.title) : n.title}</b><br><span class="small">${notificationDueLabel(n)}${s ? ` • ${s.name}` : ""}</span>${n.details ? `<p>${n.details}</p>` : ""}</div><div style="display:flex;gap:6px;flex-wrap:wrap">${n.type === "behavior_followup" ? `<button class="btn primary" onclick="openBehaviorFromNotification('${n.id}')">Complete Incident Report</button>` : `<button class="btn primary" onclick="completeNotification('${n.id}')">Complete</button>`}<button class="btn" onclick="dismissNotification('${n.id}')">Dismiss</button></div></div></div>`; }
+function showNotifications() { syncNotificationBadge(); let existing = document.getElementById("navOverlay"); if (existing)
     existing.remove(); ensureScheduleModel(); let list = activeNotifications(), groups = ["Now / Current Class", "Before Next Class", "Planning Period", "Today", "Upcoming"], body = list.length ? groups.map(g => { let arr = list.filter(n => notificationGroup(n) === g); return arr.length ? `<h3>${g}</h3>${arr.map(notificationCard).join("")}` : ""; }).join("") : `<div class="card"><p><b>No active notifications.</b></p><p class="small">Severe Workplace follow-ups and future classroom reminders will appear here.</p></div>`; let o = document.createElement("div"); o.id = "navOverlay"; o.className = "modal show"; o.innerHTML = `<div class="modalbox" style="width:min(780px,100%)" onclick="event.stopPropagation()"><button class="btn close" onclick="closeNavOverlay()">Close</button><h2>Notifications</h2><p class="small">Schedule-aware reminders are grouped by when they matter.</p>${body}</div>`; o.onclick = e => { if (e.target === o)
     closeNavOverlay(); }; document.body.appendChild(o); pushArcTransientHistory('navigation'); }
 function openBehaviorFromNotification(id) { let n = state.notifications.find(x => x.id === id); if (!n)
@@ -5759,6 +5793,7 @@ document.addEventListener("click", function (event) {
 });
 function updateStickyHeaderOffset() { let header = document.querySelector("header"); if (header) document.documentElement.style.setProperty("--arc-header-height", Math.ceil(header.getBoundingClientRect().height) + "px"); }
 function refreshArcTime(now) {
+    let reminderDay = dateKey(now); if (refreshArcTime.reminderDay !== reminderDay && typeof syncNotificationBadge === "function") { refreshArcTime.reminderDay = reminderDay; syncNotificationBadge(); }
     let plan = dayPlan(now), ctx = currentScheduleContext(now), period = ArcTimeLifecycle.periodStatus(now, ctx, bellTimesForResolvedDayPlan(plan), 10), clock = document.getElementById("arcHeaderClock"), cleanup = document.getElementById("arcCleanupBanner");
     if (clock) { clock.textContent = ArcTimeLifecycle.clock(now) + (period ? " · " + period.label : ""); clock.dateTime = now.toISOString(); }
     if (cleanup) cleanup.hidden = !period || period.kind !== "cleanup";

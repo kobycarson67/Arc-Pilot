@@ -2735,7 +2735,7 @@ function renderScheduleSetup() {
       return "Weather/delay bell schedule";
     }
     let scheduleCards = Object.values(state.bellSchedules).map(bs => `<div class="card"><h3>${bs.name}</h3><div class="small">${bellScheduleDescription(bs)}</div>${[1, 2, 3, 4, 5, 6, 7].map(p => `<div class="entryrow"><div><b>${p}${ordinal(p)} Period${p === state.planningPeriod ? " — Planning" : ""}</b></div><div style="display:flex;gap:8px;flex-wrap:wrap"><label class="small">Start <input type="time" value="${bs.times[p].start}" onchange="updatePeriodTime(${p},'start',this.value,'${bs.id}')"></label><label class="small">End <input type="time" value="${bs.times[p].end}" onchange="updatePeriodTime(${p},'end',this.value,'${bs.id}')"></label></div></div>`).join("")}</div>`).join("");
-    document.getElementById("app").innerHTML = `<button class="btn" onclick="renderScheduleHome()">← Schedule</button><div class="row"><div><h2>Schedule Setup</h2></div><button class="btn primary" onclick="showSemesterTransition()">Semester Transition</button></div><p class="small">Classes keep their stable period assignments. Bell schedule templates control the times used on a particular date. The school calendar can override any individual day.</p><div id="protectedAcademicSummary">${academicStructureCard}</div><div class="card" id="protectedWeeklySummary"><h3>Default Weekly Pattern</h3><p class="small">${academicAuthorityMode==="V8_AUTHORITATIVE"?"Weekly Bell defaults are dated; review and confirm the actual pattern for the intended Semester in Semester Transition. Calendar day overrides are separate.":"Monday–Thursday default to Regular Instruction. Friday defaults to the shortened Friday schedule with Open Shop. Calendar overrides can change any date—including making a Friday a Regular Day after a snow cancellation."}</p></div>${scheduleCards}<div class="card"><b>Planning Period</b><select onchange="movePlanningPeriod(Number(this.value))" style="margin-left:8px">${[1, 2, 3, 4, 5, 6, 7].map(n => `<option value="${n}" ${state.planningPeriod === n ? "selected" : ""}>${n}${ordinal(n)} Period</option>`).join("")}</select></div>${state.sections.slice().sort((a, b) => a.period - b.period).map(sec => `<div class="entryrow"><div><b>${sec.name}</b><br><span class="small">${sec.course === "wt" ? "Welding Technology" : "Advanced Welding Technology"} • ${sectionStudents(sec.id).length} students</span></div><div><select onchange="moveSectionPeriod('${sec.id}',Number(this.value))">${[1, 2, 3, 4, 5, 6, 7].map(n => `<option value="${n}" ${sec.period === n ? "selected" : ""}>${n}${ordinal(n)}</option>`).join("")}</select><button class="btn" onclick="manageSectionRoster('${sec.id}')">Manage Students</button></div></div>`).join("")}`;
+    document.getElementById("app").innerHTML = `<button class="btn" onclick="renderScheduleHome()">← Schedule</button><div class="row"><div><h2>Schedule Setup</h2></div><button class="btn primary" onclick="showSemesterTransition()">Semester Transition</button></div><p class="small">Classes keep their stable period assignments. Bell schedule templates control the times used on a particular date. The school calendar can override any individual day.</p><div id="protectedAcademicSummary">${academicStructureCard}</div><div class="card" id="protectedWeeklySummary"><h3>Default Weekly Pattern</h3><p class="small">${academicAuthorityMode==="V8_AUTHORITATIVE"?"Weekly Bell defaults are dated; review and confirm the actual pattern for the intended Semester in Semester Transition. Calendar day overrides are separate.":"Monday–Thursday default to Regular Instruction. Friday defaults to the shortened Friday schedule with Open Shop. Calendar overrides can change any date—including making a Friday a Regular Day after a snow cancellation."}</p></div>${scheduleCards}<div class="card"><b>Planning Period</b><select onchange="requestSchedulePeriodMove(this)" style="margin-left:8px">${[1, 2, 3, 4, 5, 6, 7].map(n => `<option value="${n}" ${state.planningPeriod === n ? "selected" : ""}>${n}${ordinal(n)} Period</option>`).join("")}</select></div>${state.sections.slice().sort((a, b) => a.period - b.period).map(sec => `<div class="entryrow"><div><b>${sec.name}</b><br><span class="small">${sec.course === "wt" ? "Welding Technology" : "Advanced Welding Technology"} • ${sectionStudents(sec.id).length} students</span></div><div><select onchange="requestSchedulePeriodMove(this,'${sec.id}')">${[1, 2, 3, 4, 5, 6, 7].map(n => `<option value="${n}" ${sec.period === n ? "selected" : ""}>${n}${ordinal(n)}</option>`).join("")}</select><button class="btn" onclick="manageSectionRoster('${sec.id}')">Manage Students</button></div></div>`).join("")}`;
     if(academicAuthorityMode==="V8_AUTHORITATIVE"&&!simulationScenarioAuthorityActive())renderProtectedScheduleSetupDetails();
 }
 async function renderProtectedScheduleSetupDetails() {
@@ -3023,8 +3023,44 @@ function applySemesterTransitionLegacy() {
     renderScheduleSetup();
     alert(`Semester transition applied. Prior records were preserved; the active schedule is now ${targetYear} ${target}.`);
 }
-function movePlanningPeriod(newPeriod) {
-    return routeScheduleAuthority("planning-period", { newPeriod, periodCode: String(newPeriod), effectiveDate: dateKey(), schoolYearLabel: state.academicYear, semesterLabel: state.semester, reason: "Instructor moved Planning Period" }, () => {
+let schedulePeriodMoveInFlight=false;
+async function requestSchedulePeriodMove(select,sectionId=null) {
+    if(!select||!select.isConnected)return;
+    const target=Number(select.value),day=dateKey(),revision=navMark.revision||0,protectedMode=academicAuthorityMode==="V8_AUTHORITATIVE"&&!simulationScenarioAuthorityActive(),scope=sectionId?state.sections.find(s=>s.id===sectionId):null,from=sectionId?scope?.period:state.planningPeriod;
+    select.value=String(from||'');
+    if(schedulePeriodMoveInFlight||!Number.isInteger(target)||target<1||target>7||!from||target===from||navCurrentView!=='setup')return;
+    const active=()=>select.isConnected&&navCurrentView==='setup'&&(navMark.revision||0)===revision&&dateKey()===day;
+    const sourceLabel=sectionId?scope.name:'Planning Period';
+    schedulePeriodMoveInFlight=true;
+    select.disabled=true;
+    try {
+        let occupant=state.sections.find(s=>s.id!==sectionId&&s.period===target)||null,occupantLabel=occupant?.name||null,review;
+        if(sectionId&&state.planningPeriod===target)occupantLabel='Planning Period';
+        if(protectedMode){
+            const projection=academicConsumerProjection(day),year=projection.schoolYear?.schoolYearId,owner=academicAuthorityRuntime?.scheduleAdmin;
+            if(!year||!owner)throw Error('Schedule authority is unavailable for this date.');
+            const summary=await owner.summary(),onDate=r=>r.schoolYearId===year&&r.lifecycle==='active'&&r.effectiveFrom<=day&&(!r.effectiveTo||r.effectiveTo>=day),rows=summary.sectionPlacements.concat(summary.planningPlacements).filter(onDate);
+            if(!active())return;
+            const sources=rows.filter(r=>sectionId?r.sectionId===sectionId:r.authorityType==='planning-period-placement'),targets=rows.filter(r=>String(r.periodCode)===String(target));
+            if(sources.length!==1||String(sources[0].periodCode)!==String(from)||targets.length>1)throw Error('Period placements changed or are ambiguous.');
+            const source=sources[0],other=targets[0]||null;
+            if(other){
+                if(other.authorityType==='planning-period-placement')occupantLabel='Planning Period';
+                else {const current=state.sections.find(s=>s.id===other.sectionId&&s.period===target);if(!current)throw Error('The destination class changed.');occupantLabel=current.name;}
+            }else if(occupantLabel)throw Error('The destination placement changed.');
+            const token=r=>r?{id:r.id,revision:r.revision,periodCode:r.periodCode}:null;
+            review={source:token(source),occupant:token(other)};
+        }
+        if(!active())return;
+        if(occupantLabel&&!confirm(sourceLabel+' will move from Period '+from+' to Period '+target+'.\n'+occupantLabel+' will move from Period '+target+' to Period '+from+'.\nBell times stay with their periods. Swap these two placements?'))return;
+        if(!active())return;
+        if(sectionId)await moveSectionPeriod(sectionId,target,review);else await movePlanningPeriod(target,review);
+    }catch(error){
+        if(active())alert('Period move could not be confirmed. Review Schedule Setup before retrying. '+(error.message||String(error)));
+    }finally{schedulePeriodMoveInFlight=false;if(select.isConnected)select.disabled=false;}
+}
+function movePlanningPeriod(newPeriod, expectedMovement) {
+    return routeScheduleAuthority("planning-period", { newPeriod, periodCode: String(newPeriod), effectiveDate: dateKey(), schoolYearLabel: state.academicYear, semesterLabel: state.semester, reason: "Instructor moved Planning Period", ...(expectedMovement===undefined?{}:{expectedMovement}) }, () => {
     ensureScheduleModel();
     let occupying = state.sections.find(x => x.period === newPeriod);
     let oldPlanning = state.planningPeriod;
@@ -3037,8 +3073,8 @@ function movePlanningPeriod(newPeriod) {
     save();
     renderScheduleSetup(); });
 }
-function moveSectionPeriod(sectionId, newPeriod) {
-    return routeScheduleAuthority("section-period", { sectionId, newPeriod, periodCode: String(newPeriod), effectiveDate: dateKey(), schoolYearLabel: state.academicYear, semesterLabel: state.semester, reason: "Instructor moved Section period" }, () => {
+function moveSectionPeriod(sectionId, newPeriod, expectedMovement) {
+    return routeScheduleAuthority("section-period", { sectionId, newPeriod, periodCode: String(newPeriod), effectiveDate: dateKey(), schoolYearLabel: state.academicYear, semesterLabel: state.semester, reason: "Instructor moved Section period", ...(expectedMovement===undefined?{}:{expectedMovement}) }, () => {
     let sec = state.sections.find(x => x.id === sectionId);
     if (!sec)
         return;

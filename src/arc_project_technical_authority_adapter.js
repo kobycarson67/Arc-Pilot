@@ -22,7 +22,14 @@
         var selected=ids.map(function(id){var scope=v.scopeForStudent(id,input.sectionId);if(!scope||scope.sectionId!==input.sectionId)fail('ACADEMIC_SCOPE_REQUIRED','Project assignment recipient is not in the requested Section.');return scope;});
         var version=await tx.get(S.activityVersions,input.versionId),definition=version&&await tx.get(S.activityDefinitions,version.definitionId);
         if(!definition||definition.type!=='Project'||definition.lifecycle==='archived'||definition.lifecycle==='retired')fail('VERSION_NOT_ASSIGNABLE','Exact active Project definition required.');
-        return assignOwned(input,true,{scopes:selected},activity.withStorage(bound),project.withStorage(bound));
+        var boundRoster=null;
+        if(input.origin==='Section'){
+          // Activity's Section targeting must not open a nested transaction on the original academic owner.
+          var roster=v.rosterForSection(input.sectionId),rosterIds=roster.map(function(row){return row.studentId;});
+          if(rosterIds.length!==ids.length||new Set(ids).size!==ids.length||rosterIds.some(function(id){return ids.indexOf(id)<0;}))fail('ACADEMIC_SCOPE_MISMATCH','Selected Students no longer match the full Section roster.');
+          boundRoster={rosterForSection:async function(sectionId,date){if(sectionId!==input.sectionId||date!==input.assignedDate)fail('ACADEMIC_SCOPE_MISMATCH','Section target changed.');return roster;}};
+        }
+        return assignOwned(input,true,{scopes:selected},activity.withStorage(bound,boundRoster),project.withStorage(bound));
       });
     }
     async function projectProjection(input){var x=await scopes(input),op=await project.operationalState(input.projectId),scope=x.scopes[0],shared={studentScope:scope,project:op.project,activeBuild:op.activeBuild,checkpointStates:op.checkpointStates,currentCheckpoint:op.currentCheckpoint,waitingForReview:op.waitingForReview,manualNeed:op.manualNeed,displayNeed:op.displayNeed,eventCount:op.eventCount};return{studentProject:shared,fastRoster:shared,classForecast:shared,boothProjectContext:shared};}

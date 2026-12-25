@@ -1194,6 +1194,7 @@ function ratingDisplay(v) { if ([1, 2, 3, 4].includes(v))
     return `${v} ${ratingNames[v]}`; if (v === "NE")
     return "NE — No Evidence"; if (v === "ABS")
     return "Absent / Excused"; return "Not Assessed"; }
+function openShopRatingDescription(competency, rating) { let description = [1, 2, 3, 4].includes(rating) && competency.levels && competency.levels[String(rating)]; return description ? '<br><span class="small">' + escapePhotoText(description) + '</span>' : ''; }
 function avg(arr) {
     if (!arr.length)
         return null;
@@ -4344,7 +4345,7 @@ function renderModalObsolete() {
     if (tab === "summary") {
         let gs = gaps(s).slice(0, 3);
         html += `<div class="grid"><div class="card"><div class="small">Competency Average</div><div class="big">${avgRating(s).toFixed(1)}</div></div><div class="card"><div class="small">Proficient+</div><div class="big">${prof(s)}</div></div><div class="card"><div class="small">Current Grade Snapshot</div><div class="big">${g.total == null ? "—" : g.total.toFixed(1) + "%"}</div>${batchBAuthorityActive() ? batchBGradeStatusHtml(g) : ""}</div></div>
-   <div class="card" style="margin-top:10px"><h3>Current Open Shop Choices</h3>${gs.length ? gs.map((x, i) => `<button class="priority p${i + 1} open-shop-recommendation" onclick="viewStudentCompetency('${s.id}','${x.c.code}')"><b>#${i + 1} ${x.c.name}</b> (${x.c.code}) — ${x.r} ${ratingNames[x.r]}<br><span class="small">View full competency</span></button>`).join("") : "<p class='small'>No assessed competency below Proficient.</p>"}</div>`;
+   <div class="card" style="margin-top:10px"><h3>Current Open Shop Choices</h3>${gs.length ? gs.map((x, i) => `<button class="priority p${i + 1} open-shop-recommendation" onclick="viewStudentCompetency('${s.id}','${x.c.code}')"><b>#${i + 1} ${x.c.name}</b> (${x.c.code}) — ${ratingDisplay(x.r)}<br><span class="small">View full competency</span></button>`).join("") : "<p class='small'>No assessed competency below Proficient.</p>"}</div>`;
     }
     if (tab === "competencies") {
         let groups = {};
@@ -4395,7 +4396,7 @@ function renderModalObsolete() {
     }
     if (tab === "openshop") {
         let gs = gaps(s).slice(0, 3);
-        html += `<div class="card"><h3>Ranked Open Shop Choices</h3><p class="small">#1 is the strongest recommendation. #2 and #3 are reasonable alternatives when equipment, materials, timing, or instructional goals make another option more practical.</p>${gs.length ? gs.map((x, i) => `<div class="priority p${i + 1}"><b>#${i + 1} ${x.c.name}</b> <span class="code">${x.c.code}</span><br>${x.r} ${ratingNames[x.r]}<br><span class="small">${x.c.levels[String(x.r)]}</span><br><button class="btn" onclick="viewStudentCompetency('${s.id}','${x.c.code}')">View Full Competency</button></div>`).join("") : "<p>No assessed competencies below Proficient.</p>"}</div>`;
+        html += `<div class="card"><h3>Ranked Open Shop Choices</h3><p class="small">#1 is the strongest recommendation. #2 and #3 are reasonable alternatives when equipment, materials, timing, or instructional goals make another option more practical.</p>${gs.length ? gs.map((x, i) => `<div class="priority p${i + 1}"><b>#${i + 1} ${x.c.name}</b> <span class="code">${x.c.code}</span><br>${ratingDisplay(x.r)}${openShopRatingDescription(x.c,x.r)}<br><button class="btn" onclick="viewStudentCompetency('${s.id}','${x.c.code}')">View Full Competency</button></div>`).join("") : "<p>No assessed competencies below Proficient.</p>"}</div>`;
     }
     if (tab === "history") {
         let selected = window.historyCategory || "all";
@@ -4422,7 +4423,7 @@ function renderModal() {
     if (tab === "summary") {
         let gs = gaps(s).slice(0, 3);
         html += `<div class="grid"><div class="card"><div class="small">Competency Average</div><div class="big">${avgRating(s).toFixed(1)}</div></div><div class="card"><div class="small">Proficient+</div><div class="big">${prof(s)}</div></div><div class="card"><div class="small">Current Grade Snapshot</div><div class="big">${g.total == null ? "—" : g.total.toFixed(1) + "%"}</div>${batchBAuthorityActive() ? batchBGradeStatusHtml(g) : ""}</div></div>
-   <div class="card" style="margin-top:10px"><h3>Current Open Shop Choices</h3>${gs.length ? gs.map((x, i) => `<button class="priority p${i + 1} open-shop-recommendation" type="button" onclick="viewStudentCompetency('${s.id}','${x.c.code}')"><b>#${i + 1} ${x.c.name}</b> (${x.c.code}) — ${x.r} ${ratingNames[x.r]}</button>`).join("") : "<p class='small'>No assessed competency below Proficient.</p>"}</div>`;
+   <div class="card" style="margin-top:10px"><h3>Current Open Shop Choices</h3>${gs.length ? gs.map((x, i) => `<button class="priority p${i + 1} open-shop-recommendation" type="button" onclick="viewStudentCompetency('${s.id}','${x.c.code}')"><b>#${i + 1} ${x.c.name}</b> (${x.c.code}) — ${ratingDisplay(x.r)}</button>`).join("") : "<p class='small'>No assessed competency below Proficient.</p>"}</div>`;
     }
     if (tab === "competencies") {
         let groups = {};
@@ -4474,7 +4475,7 @@ function renderModal() {
     }
     if (tab === "openshop") {
         let gs = gaps(s).slice(0, 3);
-        html += `<div class="card"><h3>Ranked Open Shop Choices</h3><p class="small">#1 is the strongest recommendation. #2 and #3 are reasonable alternatives when equipment, materials, timing, or instructional goals make another option more practical.</p>${gs.length ? gs.map((x, i) => `<button class="priority p${i + 1} open-shop-recommendation" onclick="viewStudentCompetency('${s.id}','${x.c.code}')"><b>#${i + 1} ${x.c.name}</b> <span class="code">${x.c.code}</span><br>${x.r} ${ratingNames[x.r]}<br><span class="small">${x.c.levels[String(x.r)]}</span></button>`).join("") : "<p>No assessed competencies below Proficient.</p>"}</div>`;
+        html += `<div class="card"><h3>Ranked Open Shop Choices</h3><p class="small">#1 is the strongest recommendation. #2 and #3 are reasonable alternatives when equipment, materials, timing, or instructional goals make another option more practical.</p>${gs.length ? gs.map((x, i) => `<button class="priority p${i + 1} open-shop-recommendation" onclick="viewStudentCompetency('${s.id}','${x.c.code}')"><b>#${i + 1} ${x.c.name}</b> <span class="code">${x.c.code}</span><br>${ratingDisplay(x.r)}${openShopRatingDescription(x.c,x.r)}</button>`).join("") : "<p>No assessed competencies below Proficient.</p>"}</div>`;
     }
     if (tab === "history") {
         let selected = window.historyCategory || "all";
@@ -5754,7 +5755,7 @@ function renderOpenShopAll() {
         html += `<div class="card"><b>${s.name}</b> <span class="pill">${s.pathway}</span>`;
         if (gs.length) {
             gs.forEach((g, i) => {
-                html += `<button class="priority p${i + 1} open-shop-recommendation" onclick="viewStudentCompetency('${s.id}','${g.c.code}')"><b>#${i + 1} ${g.c.name}</b> (${g.c.code}) — ${g.r} ${ratingNames[g.r]}<br><span class="small">Open authoritative competency detail</span></button>`;
+                html += `<button class="priority p${i + 1} open-shop-recommendation" onclick="viewStudentCompetency('${s.id}','${g.c.code}')"><b>#${i + 1} ${g.c.name}</b> (${g.c.code}) — ${ratingDisplay(g.r)}<br><span class="small">Open authoritative competency detail</span></button>`;
             });
         }
         else {

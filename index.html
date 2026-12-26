@@ -128,6 +128,9 @@ table{width:100%;border-collapse:collapse;background:white}th,td{border:1px soli
 @media(display-mode:standalone){body{overscroll-behavior:none}header{padding-top:calc(10px + env(safe-area-inset-top))}main{padding-bottom:calc(14px + env(safe-area-inset-bottom))}}
 @media(max-width:800px){.headerline{align-items:flex-start}.navbar{width:100%}.navbtn,.navselect{padding:9px 10px}.student{grid-template-columns:1fr 1fr}.student .student-identity,.student .roster-actions{grid-column:1/-1}.student .wide{grid-column:1/-1}.rates,.workrow{grid-template-columns:1fr 1fr}.booth-badge{width:100%;min-width:0}.roster-actions .btn{flex:1;min-height:48px}.app-update-actions{grid-template-columns:1fr}}
 @media(max-width:620px){.class-menu{left:0;right:0;width:auto}}
+
+/* Private Student Profile: hide the retained classroom view without rerendering or losing its state. */
+body:has(#modal.show) #app, body:has(#modal.show) #app * { visibility: hidden !important; }
 </style>
 <link rel="stylesheet" href="src/arc_titanium_visual_system.css">
 <link rel="stylesheet" href="src/arc_titanium_visual_refinement_1.css">

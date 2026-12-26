@@ -5640,20 +5640,20 @@ let protectedTechnicalAssignmentInFlight=false;
 async function protectedTechnicalAssignment(name,args){
     if(protectedTechnicalAssignmentInFlight)return null;
     protectedTechnicalAssignmentInFlight=true;
-    let anchor=null,overlay=null,submitButton=null,attempted=false,saved=null,assignmentAttempted=false,assigned=null,isSaved=false;
+    let anchor=null,overlay=null,submitButton=null,attempted=false,saved=null,assignmentAttempted=false,assigned=null,isSaved=false; const modalOpen=()=>{const m=document.getElementById("modal");return !!(m&&m.classList.contains("show"));};
     try{
-        const copy=name==='saveTechnicalTemplateEditor',individual=name==='createIndividualTechnical'||name==='assignTechnicalToCurrent'||(copy&&args[3]==='student'),section=activeSection(),schoolDate=dateKey(),view=navCurrentView,studentId=individual&&current&&current.id,profileTab=tab,startingStudentId=current?.id||null,startingProfileOpen=!!document.getElementById("modal")?.classList.contains("show"),courseId=batchACourseId(),now=new Date().toISOString();
+        const copy=name==='saveTechnicalTemplateEditor',individual=name==='createIndividualTechnical'||name==='assignTechnicalToCurrent'||(copy&&args[3]==='student'),section=activeSection(),schoolDate=dateKey(),view=navCurrentView,studentId=individual&&current&&current.id,profileTab=tab,startingStudentId=(current&&current.id)||null,startingProfileOpen=modalOpen(),courseId=batchACourseId(),now=new Date().toISOString();
         isSaved=name==='assignTechnicalToCurrent';
         if(!section||individual&&!studentId)throw new Error('Choose the current class and exact Student.');
         const ids=individual?[studentId]:sectionStudents(section.id).map(x=>x.id);
         if(!ids.length||ids.some(x=>!x))throw new Error('Choose at least one Student.');
         const prefix=copy?'manageTech':individual?'indTech':'classTech';
         overlay=copy?document.getElementById('technicalManageOverlay'):individual?null:document.getElementById('techCreateOverlay');
-        anchor=isSaved?[...(document.getElementById("modalBody")?.querySelectorAll("button[onclick]")||[])].find(b=>b.getAttribute("onclick")==="assignTechnicalToCurrent('"+args[0]+"')"):document.getElementById(prefix+"Title");
+        anchor=isSaved?[...((document.getElementById("modalBody")&&document.getElementById("modalBody").querySelectorAll("button[onclick]"))||[])].find(b=>b.getAttribute("onclick")==="assignTechnicalToCurrent('"+args[0]+"')"):document.getElementById(prefix+"Title");
         if(!anchor||!anchor.isConnected||anchor.dataset.arcTechnicalSubmitted==='true'||(!individual&&!overlay)||(copy&&!overlay))throw new Error('Reopen the exact Technical editor or saved assessment.');
-        submitButton=isSaved?anchor:overlay?.querySelector("button.primary")||anchor.closest(".card")?.querySelector("button.primary"); const origin=individual?'Individual':copy&&ids.length===1?'Individual':'Section';
+        submitButton=isSaved?anchor:(overlay&&overlay.querySelector("button.primary"))||(anchor.closest(".card")&&anchor.closest(".card").querySelector("button.primary")); const origin=ids.length===1?"Individual":"Selected Students";
         const sameIds=()=>individual||JSON.stringify(sectionStudents(section.id).map(x=>x.id).sort())===JSON.stringify(ids.slice().sort());
-        const sameScope=()=>batchAAuthorityActive()&&!simulationScenarioAuthorityActive()&&activeSection()?.id===section.id&&dateKey()===schoolDate&&navCurrentView===view&&batchACourseId()===courseId&&(individual?current?.id===studentId&&tab===profileTab&&document.getElementById('modal')?.classList.contains('show'):(current?.id||null)===startingStudentId&&!!document.getElementById("modal")?.classList.contains("show")===startingProfileOpen&&sameIds());
+        const sameScope=()=>batchAAuthorityActive()&&!simulationScenarioAuthorityActive()&&(activeSection()&&activeSection().id)===section.id&&dateKey()===schoolDate&&navCurrentView===view&&batchACourseId()===courseId&&(individual?(current&&current.id)===studentId&&tab===profileTab&&modalOpen():((current&&current.id)||null)===startingStudentId&&modalOpen()===startingProfileOpen&&sameIds());
         const stillCurrent=()=>sameScope()&&anchor.isConnected&&(!overlay||overlay.isConnected);
         let versionId;
         if(isSaved){
@@ -5662,9 +5662,9 @@ async function protectedTechnicalAssignment(name,args){
             versionId=definition.id;
         }else{
             if(copy&&!technicalLibrary(args[2],true).find(x=>x.id===args[1]))throw new Error('Exact Technical Version is required.');
-            const field=suffix=>document.getElementById(prefix+suffix),title=(field('Title')?.value||'').trim(),points=Number(field('Points')?.value),type=field('Type')?.value||'Technical Assignment';
+            const field=suffix=>document.getElementById(prefix+suffix),title=((field("Title")||{}).value||'').trim(),points=Number((field("Points")||{}).value),type=(field("Type")||{}).value||'Technical Assignment';
             if(!title||!(points>0))throw new Error('Technical title and points are required.');
-            const model={title,courseIds:[courseId],activityType:type==='Test'||type==='Safety Test'?'Test':'Technical Assignment',pointsPossible:points,version:{versionNumber:1,titleSnapshot:title,pointsPossible:points,publicationState:'Approved',content:{type,standard:field('Standard')?.value||'',topic:field('Topic')?.value||'',daySpecific:!!field('DaySpecific')?.checked}}};
+            const model={title,courseIds:[courseId],activityType:type==='Test'||type==='Safety Test'?'Test':'Technical Assignment',pointsPossible:points,version:{versionNumber:1,titleSnapshot:title,pointsPossible:points,publicationState:'Approved',content:{type,standard:(field("Standard")||{}).value||'',topic:(field("Topic")||{}).value||'',daySpecific:!!(field("DaySpecific")||{}).checked}}};
             if(!stillCurrent())throw new Error('Class, date or Student changed. Reopen the editor.');
             attempted=true;anchor.dataset.arcTechnicalSubmitted='true';if(submitButton)submitButton.disabled=true;
             saved=await projectTechnicalAuthorityAdapter.runV8('technical-definition-create',model);
@@ -5674,7 +5674,7 @@ async function protectedTechnicalAssignment(name,args){
         const payload={versionId,studentIds:ids.slice(),sectionId:section.id,assignedDate:schoolDate,assignedAt:now,assignedBy:'Instructor',origin};
         if(isSaved){payload.occurrenceKey=[versionId,section.id,schoolDate,'default'].join('|');payload.occurrenceLabel='';}
         assignmentAttempted=true;anchor.dataset.arcTechnicalSubmitted='true';if(submitButton)submitButton.disabled=true;
-        assigned=await projectTechnicalAuthorityAdapter.runV8('technical-assign',payload);
+        assigned=await projectTechnicalAuthorityAdapter.runV8("technical-assign",payload); const feedback=technicalHubAssignmentFeedback(assigned);
         try{
             await refreshBatchAProjection();
             if(stillCurrent()){
@@ -5682,8 +5682,8 @@ async function protectedTechnicalAssignment(name,args){
                 if(individual){current=batchAAuthorityRuntime.projectionCache.get().overlayStudent(current);tab='technical';renderModal();}
                 else{window.activeTechnicalAssessmentId=versionId;renderTechnicalScoring();}
             }else if(overlay&&overlay.isConnected)overlay.remove();
-            showArcFeedback('Technical assessment assigned',ids.length+' selected Student'+(ids.length===1?'':'s')+' assigned.');
-        }catch(error){if(overlay&&overlay.isConnected)overlay.remove();showArcFeedback('Technical assessment assigned','The assignment was saved, but the display did not refresh. Reopen Technical; do not assign or create it again.');}
+            showArcFeedback(feedback.title,feedback.message);
+        }catch(error){if(overlay&&overlay.isConnected)overlay.remove();showArcFeedback(feedback.title,feedback.message+" Display refresh failed. Reopen Technical; do not assign or create it again.");}
         return isSaved?assigned:saved;
     }catch(error){
         if(attempted||assignmentAttempted){

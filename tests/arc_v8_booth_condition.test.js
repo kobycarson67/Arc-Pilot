@@ -1,0 +1,44 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),Module=require('node:module');
+const f=path.join(__dirname,'arc_v8_booth_operations.test.js'),m=new Module(f,module);m.filename=f;m.paths=Module._nodeModulePaths(__dirname);const source=fs.readFileSync(f,'utf8');m._compile(source.slice(0,source.indexOf('(async()=>{'))+'\nmodule.exports={fixture,scheduled,Booths};',f);
+const {fixture,scheduled,Booths}=m.exports;
+(async()=>{
+ const {repo,storage,S}=fixture();
+ const b=await repo.createBooth({code:'X1',displayName:'Fictional station'}),b2=await repo.createBooth({code:'X2',displayName:'Fictional station'});
+ const r=await repo.createResource({boothId:b.boothId,resourceType:'welder',name:'Fictional welder',resourceIdentity:'fixture-machine-A'}),other=await repo.createResource({boothId:b2.boothId,resourceType:'welder',name:'Fictional welder',resourceIdentity:'fixture-machine-B'});
+ const snapshot=()=>JSON.stringify(Object.fromEntries(Object.entries(storage._maps).map(([k,v])=>[k,[...v.entries()]])));
+ let before=snapshot();
+ const reject=async(fn,code)=>{let prior=snapshot();await assert.rejects(fn,e=>e.code===code);assert.equal(snapshot(),prior);};
+ // Atomic native station condition is not a substitute for issue resolution.
+ const save=(revision,status,issue)=>repo.saveStationCondition({boothId:b.boothId,expectedRevision:revision,operationalStatus:status,issue});
+ const blocked=await save(1,'unavailable');assert.equal(blocked.booth.operationalStatus,'unavailable');assert.equal(blocked.issue,null);assert.equal((await repo.availability(b.boothId)).state,'unavailable');await reject(()=>repo.startAssignment(scheduled(b)),'BOOTH_UNAVAILABLE');
+ await reject(()=>save(1,'ready'),'WRITE_CONFLICT');
+ await reject(()=>save(2,'unknown'),'INVALID_BOOTH_STATUS');
+ await reject(()=>save(2,'review_needed',{boothResourceId:other.boothResourceId,expectedResourceRevision:1,issueType:'equipment',description:'Fictional wrong station',blocksOperation:false}),'INVALID_RESOURCE_LINK');
+ await reject(()=>save(2,'review_needed',{boothResourceId:r.boothResourceId,expectedResourceRevision:999,issueType:'equipment',description:'Fictional stale equipment',blocksOperation:false}),'WRITE_CONFLICT');
+ await reject(()=>save(2,'ready',{issueType:'equipment',description:'Invalid impact',blocksOperation:'false'}),'INVALID_ISSUE');
+ const warning=await save(2,'review_needed',{boothResourceId:r.boothResourceId,expectedResourceRevision:1,issueType:'equipment',description:'Fictional equipment warning',blocksOperation:false});
+ assert.equal(warning.issue.boothResourceId,r.boothResourceId);assert.equal(warning.booth.operationalStatus,'review_needed');
+ let av=await repo.availability(b.boothId);assert.equal(av.state,'available');assert.equal(av.issues.length,1);assert.equal(av.operationalStatus,'review_needed');
+ const assignment=await repo.startAssignment(scheduled(b));
+ await reject(()=>repo.setBoothLifecycle(b.boothId,3,'removed'),'BOOTH_OCCUPIED');
+ await reject(()=>repo.setBoothLifecycle(b.boothId,3,'archived'),'BOOTH_OCCUPIED');
+ assert.equal((await repo.availability(b.boothId)).assignment.boothAssignmentId,assignment.boothAssignmentId);
+ const issue=await save(3,'ready',{issueType:'station',description:'Fictional severe condition',blocksOperation:true});
+ av=await repo.availability(b.boothId);assert.equal(av.state,'unavailable');assert.equal(av.assignment.boothAssignmentId,assignment.boothAssignmentId);
+ await repo.endAssignment(assignment.boothAssignmentId,1,'2026-09-27T11:00:00Z','Fictional release');
+ await reject(()=>repo.setBoothLifecycle(b.boothId,4,'removed'),'BOOTH_OPEN_ISSUES');
+ await repo.resolveIssue(issue.issue.boothIssueId,1,{resolutionNote:'Fictional repaired problem'});
+ assert.equal((await repo.availability(b.boothId)).state,'available');
+ await repo.resolveIssue(warning.issue.boothIssueId,1,{resolutionNote:'Fictional inspected equipment'});
+ const archived=await repo.setBoothLifecycle(b.boothId,4,'archived');assert.equal(archived.lifecycle,'archived');
+ await reject(()=>save(5,'ready'),'INVALID_BOOTH');
+ assert.equal((await storage.query(S.boothAssignments,'by_booth',b.boothId)).length,1);assert.equal((await storage.query(S.boothIssues,'by_booth',b.boothId)).length,2);
+ await reject(()=>repo.hardDeleteBooth(b.boothId),'HISTORICAL_LOCK');
+ // Inject failure after the station update, before issue add, and verify rollback.
+ const original=storage.transaction;storage.transaction=async(stores,fn)=>original(stores,tx=>fn({...tx,add:async(s,v)=>{if(s===S.boothIssues)throw Error('injected atomic issue insert failure');return tx.add(s,v);}}));
+ before=snapshot();await assert.rejects(()=>repo.saveStationCondition({boothId:b2.boothId,expectedRevision:1,operationalStatus:'unavailable',issue:{issueType:'station',description:'Fictional abort',blocksOperation:true}}),/injected atomic/);assert.equal(snapshot(),before);storage.transaction=original;
+ assert.equal((await repo.availability(b2.boothId)).state,'available');
+ const reopen=Booths.create({storage});assert.equal((await reopen.availability(b.boothId)).state,'removed');assert.equal((await reopen.availability(b2.boothId)).state,'available');
+ assert.equal(storage._maps[S.attendanceRecords].size,0);assert.equal(storage._maps[S.gradebookEntries].size,0);assert.equal(storage._maps[S.workplaceEvents].size,0);assert.equal(storage._maps[S.safetyEvents].size,0);
+ console.log('PASS native explicit station status, exact resource revision, rollback, active occupancy and open-issue lifecycle guards, retained history and unrelated records');
+})().catch(e=>{console.error(e);process.exitCode=1});

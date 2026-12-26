@@ -37,9 +37,10 @@ test('global Project Bank reads schema 7 definitions and keeps class assignment 
   assert(Bank.starterDefinitions().every(p => p.applicability.wt && !p.applicability.awt));
   const legacy = Bank.mergeDefinitions([{id:'custom',title:'Custom',applicability:{wt:false,awt:true}}],{wt:[],awt:[]});
   assert(legacy.some(p => p.id === 'custom' && p.applicability.awt));
-  assert.match(html,/function renderProjectBank\(\) \{ ensureProjectBank\(\)/);
+  assert.match(html,/function renderProjectBank\(\) \{ if\(!batchAAuthorityActive\(\)\|\|simulationScenarioAuthorityActive\(\)\)ensureProjectBank\(\)/);
   const route = html.match(/function renderProjectBank\(\)[\s\S]*?function renderAllStudentProfiles/)[0];
   assert.match(route,/state\.projectBank\.filter/);
+  assert.match(route,/batchAAuthorityActive\(\)&&!simulationScenarioAuthorityActive\(\)\?batchAAuthorityRuntime\.projectionCache\.get\(\)\.projectLibrary\(course,true\):state\.projectBank\.filter/);
   assert.doesNotMatch(route,/state\.projectLibrary\[c\]/);
   assert.match(route,/projectBankRow\(p, true\)/);
   assert.match(html,/global \? "" : `<button class="btn primary" onclick="showAssignProjectStudents/);
@@ -53,7 +54,7 @@ test('deep links reuse exact student, assignment, checkpoint and competency IDs'
   assert.match(html,/function viewStudentCompetency\(studentId, code\)/);
   assert.match(html,/function openKnownStudentProject\(studentId, assignmentId, checkpointId/);
   assert.doesNotMatch(html.slice(html.indexOf('function openKnownStudentProject('),html.indexOf('function showProjectOperations(')),/showProjectCheckpointDetails|showProjectOperations|showAssignedProjectInfo|openProject/);
-  assert.match(html,/classForecastOpenStudent\('\$\{item\.studentId\}','\$\{assignmentId \|\| ""\}','\$\{checkpointId\}','\$\{stageId\}','\$\{sec\.id\}','\$\{day\}'\)/);
+  assert.match(html,/classForecastOpenStudent\('\$\{item\.studentId\}','\$\{assignmentId\s*\|\|\s*""\}','\$\{checkpointId\}','\$\{stageId\}','\$\{sec\.id\}','\$\{day\}'\)/);
   assert.match(html,/function fastRosterNeedHtml[\s\S]*?openStudentProjectAssigner/);
   assert.match(html,/function openStudentProjectAssigner\(studentId\) \{ openStudent\(studentId\); tab = "projects"; renderModal\(\); showProjectAssigner\(\); \}/);
 });

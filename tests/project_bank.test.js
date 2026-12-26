@@ -12,6 +12,13 @@ test('stage advancement appends history and does not create ratings',()=>{let a=
 test('current need is operational and preserves source history',()=>{let a=P.assignment(definition(),{assignmentId:'a1'}),next=P.setNeed(a,'Needs Material',{source:'Instructor',timestamp:'2026-09-18T15:00:00Z'});assert.equal(next.currentNeed,'Needs Material');assert.equal(next.needHistory.at(-1).source,'Instructor');assert.equal(next.score,null)});
 test('clearance review warns without blocking assignment',()=>{let d=definition(),review=P.clearanceReview(d,1),a=P.assignment(d,{assignmentId:'override'});assert.equal(review.review,true);assert(review.reason.includes('stored clearance is 1'));assert.equal(a.templateId,d.id)});
 test('missing clearance gets review workflow',()=>assert.equal(P.clearanceReview(definition(),null).review,true));
+test('unknown readiness cannot be described as a measured zero',()=>{
+ for(const x of [null,undefined,'','   ',false,true,{},[],-1,6,1.5,'abc'])assert.match(P.clearanceReview(definition(),x).reason,/No project clearance is stored/);
+ assert.match(P.clearanceReview(definition(),0).reason,/stored clearance is 0/);
+ assert.match(P.clearanceReview(definition(),'1').reason,/stored clearance is 1/);
+ assert.equal(P.clearanceReview(definition(),2).review,false);
+});
+
 test('legacy libraries migrate without deleting templates and starters seed once',()=>{let x=P.mergeDefinitions([],{wt:[{id:'old',title:'Old Project'}],awt:[]}),again=P.mergeDefinitions(x,{wt:[],awt:[]});assert(x.some(d=>d.id==='old'));assert(x.some(d=>d.id==='pb_wt_coupon_holder'));assert.equal(new Set(again.map(d=>d.id)).size,again.length)});
 test('archived definitions remain data records',()=>{let d=P.normalizeDefinition({id:'old',title:'Old',archived:true});assert.equal(d.archived,true);assert.equal(d.title,'Old')});
 test('starter projects are WT Level 1-2 with kid-friendly text',()=>P.starterDefinitions().forEach(d=>{assert.equal(d.applicability.wt,true);assert.equal(d.applicability.awt,false);assert(d.difficulty>=1&&d.difficulty<=2);assert(d.studentDescription);assert(d.studentInstructions)}));

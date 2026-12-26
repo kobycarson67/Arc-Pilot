@@ -19,4 +19,11 @@ data[S.assessmentResults]=data[S.activityAttempts].map(a=>({assessmentResultId:'
 let x=await cache.reload({day:'2026-10-13'}),r=x.overlayStudent({id:'s1'}).tech[0];assert.equal(r.score,90);assert.equal(r.pointsEarned,9);assert.equal(r._authority.attempt.attemptId,'anew');data[S.activityAttempts].reverse();x=await cache.reload({day:'2026-10-13'});assert.equal(x.overlayStudent({id:'s1'}).tech[0].score,90);
 data[S.activityAttempts][1].sequence=3;x=await cache.reload({day:'2026-10-13'});assert.equal(x.overlayStudent({id:'s1'}).tech[0]._authority.attempt,null);
 });
+
+await test('Late projection fetch cannot replace a newer class/date snapshot or revive an invalidated cache',async()=>{
+  let release,gateCount=0,local=P.create({storage,academicCache:academic,packageAuthority:{assertOrdinaryReadGate:async()=>{if(++gateCount===1)await new Promise(r=>release=r);return{state:'available'}}},packageId:'pkg',gate:{ok:true},verifyGate:g=>g.ok});
+  const old=local.reload({day:'2027-01-04',selectedSectionId:'sec1'});const next=await local.reload({day:'2027-01-11',selectedSectionId:'sec2'});assert.equal(next.snapshot.context.day,'2027-01-11');release();const resolved=await old;assert.deepEqual(resolved.snapshot.context,next.snapshot.context);assert.deepEqual(local.get().snapshot.context,next.snapshot.context);
+  let unblock,invalid=P.create({storage,academicCache:academic,packageAuthority:{assertOrdinaryReadGate:async()=>{await new Promise(r=>unblock=r);return{state:'available'}}},packageId:'pkg',gate:{ok:true},verifyGate:g=>g.ok});
+  const pending=invalid.reload({day:'2027-01-04',selectedSectionId:'sec1'});invalid.invalidate();unblock();await assert.rejects(pending,e=>e.code==='BATCH_A_PROJECTION_NOT_LOADED');assert.equal(invalid.isLoaded(),false);
+});
 console.log(`\n${pass}/${pass+fail} Batch A projection tests passed.`);if(fail)process.exitCode=1})();

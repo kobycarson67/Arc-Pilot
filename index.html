@@ -4686,8 +4686,8 @@ function showAssignedProjectInfo(studentId, assignmentId) {
     let stages = (assignment.stages || []).map(x => escapePhotoText(x.name)).join(" → "), overlay = document.createElement("div"); overlay.id = "assignedProjectInfoOverlay"; overlay.className = "modal show"; overlay.innerHTML = `<div class="modalbox" style="width:min(820px,100%)" onclick="event.stopPropagation()"><button class="btn close" onclick="closeAssignedProjectInfo()">Close</button><h2>${escapePhotoText(title)}</h2><p><span class="pill">${definition ? "Project Bank definition" : "Assignment record"}</span> <span class="pill">${escapePhotoText(assignment.type || (definition && definition.type) || "Project")}</span></p><div class="card"><b>Student:</b> ${escapePhotoText(student.name)}<br><b>Current stage:</b> ${escapePhotoText(assignment.currentStageName || "Assigned")}<br><b>Current need:</b> ${escapePhotoText(assignment.currentNeed || "Ready to Work")}${stages ? `<br><b>Workflow:</b> ${stages}` : ""}</div>${rows.join("")}</div>`; overlay.onclick = e => { if (e.target === overlay) closeAssignedProjectInfo(); }; document.body.appendChild(overlay);
 }
 function closeAssignedProjectInfo() { let overlay = document.getElementById("assignedProjectInfoOverlay"); if (overlay) overlay.remove(); updateNavigationBar(); }
-function copyProjectForCurrentStudent(i) { let p = current.projects[i]; if (!p)
-    return; ensureProjectLibrary(); let tpl = p.templateId ? projectLibrary().find(x => x.id === p.templateId) : null; let base = tpl ? tpl.title : p.name, o = document.createElement('div'); o.id = 'projectManageOverlay'; o.className = 'modal show'; o.innerHTML = `<div class="modalbox" style="width:min(620px,100%)" onclick="event.stopPropagation()"><button class="btn close" onclick="closeProjectManage()">Close</button><h2>Copy Project for ${current.name}</h2><p class="small">This creates a new reusable project but assigns the copy only to this student.</p><label><b>Project Title</b></label><input id="studentCopyProjectTitle" value="${base} - Copy" style="width:100%;padding:11px;border:1px solid #d6dde6;border-radius:8px;margin:6px 0 14px"><button class="btn primary" onclick="saveStudentProjectCopy(${i})">Create Copy for ${current.name}</button></div>`; o.onclick = e => { if (e.target === o)
+function copyProjectForCurrentStudent(i) { let p = current.projects[i]; if(batchAAuthorityActive()&&!simulationScenarioAuthorityActive()&&(!p||!p._authority||!p._authority.project)){showArcFeedback('Copy unavailable','The exact original Project is incomplete. Review its saved assignment before copying.');return;}if (!p)
+    return; ensureProjectLibrary(); let tpl = p.templateId ? projectLibrary().find(x => x.id === p.templateId) : null; let base = tpl ? tpl.title : p.name, o = document.createElement('div'); o.id = 'projectManageOverlay'; o.className = 'modal show'; if(batchAAuthorityActive()&&!simulationScenarioAuthorityActive()){o.dataset.copyStudentId=current.id;o.dataset.copyProjectId=p._authority.project.projectId;o.dataset.copyProjectRevision=String(p._authority.project.revision);o.dataset.copyStudentActivityId=p._authority.studentActivity.studentActivityId;o.dataset.copyVersionId=p._authority.version.versionId;} o.innerHTML = `<div class="modalbox" style="width:min(620px,100%)" onclick="event.stopPropagation()"><button class="btn close" onclick="closeProjectManage()">Close</button><h2>Copy Project for ${current.name}</h2><p class="small">This creates a new reusable project but assigns the copy only to this student.</p><label><b>Project Title</b></label><input id="studentCopyProjectTitle" value="${escapePhotoText(base)} - Copy" style="width:100%;padding:11px;border:1px solid #d6dde6;border-radius:8px;margin:6px 0 14px"><button class="btn primary" onclick="saveStudentProjectCopy(${i})">Create Copy for ${current.name}</button></div>`; o.onclick = e => { if (e.target === o)
     closeProjectManage(); }; document.body.appendChild(o); }
 function saveStudentProjectCopy(i) { var _a; let source = current.projects[i], title = (((_a = document.getElementById('studentCopyProjectTitle')) === null || _a === void 0 ? void 0 : _a.value) || '').trim(); if (!source || !title)
     return alert('Enter a project title.'); ensureProjectLibrary(); let tpl = { id: 'proj_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7), title, source: 'class', created: new Date().toISOString(), copiedFrom: source.templateId || null }; projectLibrary().push(tpl); ensureProjectRecord(current, tpl); logEvent('projects', 'project_copied', 'Project Copied', source.name, title, 'Created from individual student profile; assigned only to this student.'); save(); closeProjectManage(); tab = 'projects'; renderModal(); }
@@ -5884,13 +5884,56 @@ async function protectedSavedProjectAssignment(name,args){
         try{await refreshBatchAProjection({day,selectedSectionId:section.id});if(activeSection()&&activeSection().id===section.id&&dateKey()===day){if(individual&&current&&current.id===studentId){current=batchAAuthorityRuntime.projectionCache.get().overlayStudent(current);tab='projects';renderModal();}else if(!individual&&navCurrentView==='projects')showClassProjects();}showArcFeedback('Project assigned',result.projects.length+' selected Student'+(result.projects.length===1?'':'s')+' assigned.');}
         catch(error){showArcFeedback('Project assigned','The Project was saved, but the display did not refresh. Reopen Projects; do not assign it again.');}
         return result;
-    }catch(error){showArcFeedback('Project was not assigned',(error.code?error.code+': ':'')+(error.message||String(error)));return null;}
+    }catch(error){showArcFeedback('Project assignment not confirmed',(error.code?error.code+': ':'')+(error.message||String(error))+' Review Project Bank before retrying.');return null;}
     finally{protectedProjectReviewInFlight=false;}
+}
+async function protectedCreateOrCopyProject(name,args){
+    if(protectedProjectReviewInFlight)return null;
+    protectedProjectReviewInFlight=true;
+    let saved=null,assignment=null,cancelled=false,editor=null,assignmentAttempted=false;
+    try{
+        editor=document.getElementById('projectManageOverlay');
+        const copy=name==='saveStudentProjectCopy',assignSelected=copy||args[0]!==false,section=activeSection(),day=dateKey(),studentId=copy&&current&&current.id,ids=copy?[studentId]:assignSelected?checkedProjectStudentIds():[],view=navCurrentView;
+        if(!editor||!editor.isConnected)throw new Error('Reopen the Project editor.');
+        if(assignSelected&&(!section||!ids.length||ids.some(x=>!x)))throw new Error('Choose a current class and at least one Student.');
+        const stillCurrent=()=>batchAAuthorityActive()&&!simulationScenarioAuthorityActive()&&editor.isConnected&&navCurrentView===view&&dateKey()===day&&(!assignSelected||activeSection()&&activeSection().id===section.id)&&(!copy||current&&current.id===studentId)&&(!assignSelected||copy||JSON.stringify(checkedProjectStudentIds())===JSON.stringify(ids));
+        if(copy){
+            const title=projectFieldValue('studentCopyProjectTitle');
+            if(!title||editor.dataset.copyStudentId!==studentId||!editor.dataset.copyProjectId||!editor.dataset.copyVersionId)throw new Error('Open the exact original Project and enter a new title.');
+            saved=await projectTechnicalAuthorityAdapter.runV8('project-definition-copy-from-student',{title,studentId,sectionId:section.id,schoolDate:day,projectId:editor.dataset.copyProjectId,expectedProjectRevision:Number(editor.dataset.copyProjectRevision),studentActivityId:editor.dataset.copyStudentActivityId,sourceVersionId:editor.dataset.copyVersionId});
+        }else{
+            let form=collectProjectDefinition(null),title=form.title,courseIds=['wt','awt'].filter(c=>form.applicability[c]).map(c=>'arc-course-'+c);
+            if(!title||title==='Untitled Project'||!courseIds.length)throw new Error('Enter a Project title and choose WT, AWT, or both.');
+            if(assignSelected&&courseIds.indexOf(batchACourseId())<0)throw new Error('The new Project must apply to the selected class course.');
+            const stages=(form.stages||[]).map((x,i)=>({code:x.id||('stage_'+(i+1)),name:x.name,kind:'stage',order:i+1,description:x.description||'',requiresInstructorReview:!!x.requiresInstructorCheck,measurementConfig:{}})),checks=(form.instructorCheckpoints||[]).map((x,i)=>({code:x.id||('check_'+(i+1)),name:x.name,kind:'checkpoint',order:stages.length+i+1,description:x.description||'',requiresInstructorReview:true,measurementConfig:{}}));
+            saved=await projectTechnicalAuthorityAdapter.runV8('project-definition-create',{title,courseIds,version:{versionNumber:1,titleSnapshot:title,publicationState:'Approved',content:form,projectCheckpoints:stages.concat(checks)}});
+        }
+        // A bank save is intentionally independent of assignment confirmation and never replayed.
+        if(assignSelected){
+            if(!stillCurrent())throw new Error('Class or recipients changed after the bank save.');
+            const now=new Date().toISOString(),payload={versionId:saved.version.versionId,studentIds:ids.slice(),sectionId:section.id,assignedDate:day,assignedAt:now,assignedBy:'Instructor',origin:ids.length>1?'Selected Students':'Individual',startedAt:now};
+            const review=await projectTechnicalAuthorityAdapter.runV8('project-assign-preview',payload);
+            if(!stillCurrent())throw new Error('Class or recipients changed after the bank save.');
+            const decision=await protectedProjectReviewDialog(review);
+            if(decision){if(!stillCurrent())throw new Error('Class or recipients changed after the bank save.');assignmentAttempted=true;assignment=await projectTechnicalAuthorityAdapter.runV8('project-assign-reviewed',Object.assign({},payload,decision,{reviewToken:review.reviewToken}));}
+            else cancelled=true;
+        }
+        const canRedraw=stillCurrent();if(editor.isConnected)editor.remove();
+        try{await refreshBatchAProjection();if(canRedraw&&navCurrentView===view&&(!assignSelected||activeSection()&&activeSection().id===section.id)){if(copy&&current&&current.id===studentId){current=batchAAuthorityRuntime.projectionCache.get().overlayStudent(current);tab='projects';renderModal();}else refreshProjectDefinitionView();}}catch(error){showArcFeedback(assignment?'Project saved and assigned':'Project saved to bank','Reopen Project Bank to refresh. Do not create the definition again.');return saved;}
+        if(assignment)showArcFeedback('Project saved and assigned',assignment.projects.length+' selected Student'+(assignment.projects.length===1?'':'s')+' assigned.');
+        else showArcFeedback('Project saved to bank',cancelled?'Assignment canceled. No Student was assigned; use the saved Project to assign later.':'No Student was assigned.');
+        return saved;
+    }catch(error){
+        if(saved){if(editor&&editor.isConnected)editor.remove();try{await refreshBatchAProjection();}catch(ignore){}showArcFeedback('Project saved to bank', (assignmentAttempted?'Assignment not confirmed. ':'No Student was assigned. ')+(error.code?error.code+': ':'')+(error.message||String(error))+' Review the saved Project before trying again; do not create a duplicate.');}
+        else showArcFeedback('Project save not confirmed',(error.code?error.code+': ':'')+(error.message||String(error))+' Review Project Bank before creating another copy.');
+        return null;
+    }finally{protectedProjectReviewInFlight=false;}
 }
 function p6RouteLegacy(name, args) {
     if (simulationScenarioAuthorityActive()) return p6LegacyHandlers[name].apply(null, args);
     if (!batchAAuthorityActive()) return projectTechnicalAuthorityAdapter.runLegacy(name, { arguments: Array.from(args) }, () => p6LegacyHandlers[name].apply(null, args));
     if(['assignProjectStudents','assignSavedProject','commitProjectAssignments'].includes(name))return protectedSavedProjectAssignment(name,Array.from(args));
+    if(['createClassProject','saveStudentProjectCopy'].includes(name))return protectedCreateOrCopyProject(name,Array.from(args));
     return p6RouteAuthoritative(name, Array.from(args));
 }
 async function runP6UiAction(name,args,resultId,buttonId){let target=document.getElementById(resultId),button=document.getElementById(buttonId);if(button&&button.disabled)return null;if(button)button.disabled=true;if(target)target.textContent='Saving…';try{let result=await p6RouteLegacy(name,args);if(target)target.textContent='Saved successfully.';return result;}catch(error){if(target)target.textContent=(error.code?error.code+': ':'')+(error.message||String(error));else alert((error.code?error.code+': ':'')+(error.message||String(error)));return null;}finally{if(button)button.disabled=false;}}

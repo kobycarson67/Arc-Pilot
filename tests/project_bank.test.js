@@ -13,7 +13,7 @@ test('current need is operational and preserves source history',()=>{let a=P.ass
 test('clearance review warns without blocking assignment',()=>{let d=definition(),review=P.clearanceReview(d,1),a=P.assignment(d,{assignmentId:'override'});assert.equal(review.review,true);assert(review.reason.includes('stored clearance is 1'));assert.equal(a.templateId,d.id)});
 test('missing clearance gets review workflow',()=>assert.equal(P.clearanceReview(definition(),null).review,true));
 test('unknown readiness cannot be described as a measured zero',()=>{
- for(const x of [null,undefined,'','   ',false,true,{},[]])assert.match(P.clearanceReview(definition(),x).reason,/No project clearance is stored/);
+ for(const x of [null,undefined,'','   ',false,true,{},[],-1,6,1.5,'abc'])assert.match(P.clearanceReview(definition(),x).reason,/No project clearance is stored/);
  assert.match(P.clearanceReview(definition(),0).reason,/stored clearance is 0/);
  assert.match(P.clearanceReview(definition(),'1').reason,/stored clearance is 1/);
  assert.equal(P.clearanceReview(definition(),2).review,false);

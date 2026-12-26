@@ -5635,7 +5635,72 @@ function p6RouteLegacy(name, args) {
 async function runP6UiAction(name,args,resultId,buttonId){let target=document.getElementById(resultId),button=document.getElementById(buttonId);if(button&&button.disabled)return null;if(button)button.disabled=true;if(target)target.textContent='Saving…';try{let result=await p6RouteLegacy(name,args);if(target)target.textContent='Saved successfully.';return result;}catch(error){if(target)target.textContent=(error.code?error.code+': ':'')+(error.message||String(error));else alert((error.code?error.code+': ':'')+(error.message||String(error)));return null;}finally{if(button)button.disabled=false;}}
 function batchACourseId() { return operationalCourse() === "awt" ? "arc-course-awt" : "arc-course-wt"; }
 function batchAProjectPayload(projectId) { let student = current || allStudents().find(s => (s.projects || []).some(p => p.id === projectId)), item = student && (student.projects || []).find(p => p.id === projectId), auth = item && item._authority; if (!student || !auth || !auth.project) throw new Error("Exact v8 Project authority is required."); return { studentId: student.id, sectionId: activeSection().id, schoolDate: dateKey(), projectId: auth.project.projectId, expectedProjectRevision: auth.project.revision, studentActivityId: auth.studentActivity.studentActivityId }; }
+
+let protectedTechnicalAssignmentInFlight=false;
+async function protectedTechnicalAssignment(name,args){
+    if(protectedTechnicalAssignmentInFlight)return null;
+    protectedTechnicalAssignmentInFlight=true;
+    let anchor=null,overlay=null,submitButton=null,attempted=false,saved=null,assignmentAttempted=false,assigned=null,isSaved=false;
+    try{
+        const copy=name==='saveTechnicalTemplateEditor',individual=name==='createIndividualTechnical'||name==='assignTechnicalToCurrent'||(copy&&args[3]==='student'),section=activeSection(),schoolDate=dateKey(),view=navCurrentView,studentId=individual&&current&&current.id,profileTab=tab,startingStudentId=current?.id||null,startingProfileOpen=!!document.getElementById("modal")?.classList.contains("show"),courseId=batchACourseId(),now=new Date().toISOString();
+        isSaved=name==='assignTechnicalToCurrent';
+        if(!section||individual&&!studentId)throw new Error('Choose the current class and exact Student.');
+        const ids=individual?[studentId]:sectionStudents(section.id).map(x=>x.id);
+        if(!ids.length||ids.some(x=>!x))throw new Error('Choose at least one Student.');
+        const prefix=copy?'manageTech':individual?'indTech':'classTech';
+        overlay=copy?document.getElementById('technicalManageOverlay'):individual?null:document.getElementById('techCreateOverlay');
+        anchor=isSaved?[...(document.getElementById("modalBody")?.querySelectorAll("button[onclick]")||[])].find(b=>b.getAttribute("onclick")==="assignTechnicalToCurrent('"+args[0]+"')"):document.getElementById(prefix+"Title");
+        if(!anchor||!anchor.isConnected||anchor.dataset.arcTechnicalSubmitted==='true'||(!individual&&!overlay)||(copy&&!overlay))throw new Error('Reopen the exact Technical editor or saved assessment.');
+        submitButton=isSaved?anchor:overlay?.querySelector("button.primary")||anchor.closest(".card")?.querySelector("button.primary"); const origin=individual?'Individual':copy&&ids.length===1?'Individual':'Section';
+        const sameIds=()=>individual||JSON.stringify(sectionStudents(section.id).map(x=>x.id).sort())===JSON.stringify(ids.slice().sort());
+        const sameScope=()=>batchAAuthorityActive()&&!simulationScenarioAuthorityActive()&&activeSection()?.id===section.id&&dateKey()===schoolDate&&navCurrentView===view&&batchACourseId()===courseId&&(individual?current?.id===studentId&&tab===profileTab&&document.getElementById('modal')?.classList.contains('show'):(current?.id||null)===startingStudentId&&!!document.getElementById("modal")?.classList.contains("show")===startingProfileOpen&&sameIds());
+        const stillCurrent=()=>sameScope()&&anchor.isConnected&&(!overlay||overlay.isConnected);
+        let versionId;
+        if(isSaved){
+            const definition=technicalLibrary().find(x=>x.id===args[0]);
+            if(!definition)throw new Error('Exact Technical Version is required.');
+            versionId=definition.id;
+        }else{
+            if(copy&&!technicalLibrary(args[2],true).find(x=>x.id===args[1]))throw new Error('Exact Technical Version is required.');
+            const field=suffix=>document.getElementById(prefix+suffix),title=(field('Title')?.value||'').trim(),points=Number(field('Points')?.value),type=field('Type')?.value||'Technical Assignment';
+            if(!title||!(points>0))throw new Error('Technical title and points are required.');
+            const model={title,courseIds:[courseId],activityType:type==='Test'||type==='Safety Test'?'Test':'Technical Assignment',pointsPossible:points,version:{versionNumber:1,titleSnapshot:title,pointsPossible:points,publicationState:'Approved',content:{type,standard:field('Standard')?.value||'',topic:field('Topic')?.value||'',daySpecific:!!field('DaySpecific')?.checked}}};
+            if(!stillCurrent())throw new Error('Class, date or Student changed. Reopen the editor.');
+            attempted=true;anchor.dataset.arcTechnicalSubmitted='true';if(submitButton)submitButton.disabled=true;
+            saved=await projectTechnicalAuthorityAdapter.runV8('technical-definition-create',model);
+            versionId=saved.version.versionId;
+        }
+        if(!stillCurrent())throw new Error('Class, date or recipients changed after the bank save.');
+        const payload={versionId,studentIds:ids.slice(),sectionId:section.id,assignedDate:schoolDate,assignedAt:now,assignedBy:'Instructor',origin};
+        if(isSaved){payload.occurrenceKey=[versionId,section.id,schoolDate,'default'].join('|');payload.occurrenceLabel='';}
+        assignmentAttempted=true;anchor.dataset.arcTechnicalSubmitted='true';if(submitButton)submitButton.disabled=true;
+        assigned=await projectTechnicalAuthorityAdapter.runV8('technical-assign',payload);
+        try{
+            await refreshBatchAProjection();
+            if(stillCurrent()){
+                if(overlay&&overlay.isConnected)overlay.remove();
+                if(individual){current=batchAAuthorityRuntime.projectionCache.get().overlayStudent(current);tab='technical';renderModal();}
+                else{window.activeTechnicalAssessmentId=versionId;renderTechnicalScoring();}
+            }else if(overlay&&overlay.isConnected)overlay.remove();
+            showArcFeedback('Technical assessment assigned',ids.length+' selected Student'+(ids.length===1?'':'s')+' assigned.');
+        }catch(error){if(overlay&&overlay.isConnected)overlay.remove();showArcFeedback('Technical assessment assigned','The assignment was saved, but the display did not refresh. Reopen Technical; do not assign or create it again.');}
+        return isSaved?assigned:saved;
+    }catch(error){
+        if(attempted||assignmentAttempted){
+            if(overlay&&overlay.isConnected)overlay.remove();
+            try{await refreshBatchAProjection();}catch(ignore){}
+        }
+        const message=(error.code?error.code+': ':'')+(error.message||String(error));
+        if(saved)showArcFeedback('Technical assessment saved to bank',(assignmentAttempted?'Assignment not confirmed. ':'No Student was assigned. ')+message+' Review the saved assessment before trying again; do not create a duplicate.');
+        else if(assignmentAttempted)showArcFeedback('Technical assignment not confirmed',message+' Review the Student assignment before retrying.');
+        else if(attempted)showArcFeedback('Technical save not confirmed',message+' Review the Technical Knowledge Bank before creating another assessment.');
+        else showArcFeedback('Technical assessment not saved',message);
+        return null;
+    }finally{protectedTechnicalAssignmentInFlight=false;}
+}
+
 async function p6RouteAuthoritative(name, args) {
+    if(name==='createIndividualTechnical'||name==='createClassTechnical'||name==='assignTechnicalToCurrent'||(name==='saveTechnicalTemplateEditor'&&args[0]==='copy'))return protectedTechnicalAssignment(name,args);
     let section = activeSection(), now = new Date().toISOString(), title, ids, definition, created, item, payload, form;
     if (!section) throw new Error("Project/Technical action requires an active Section.");
     function projectVersionFromForm(existing) { form=collectProjectDefinition(existing||null); title=form.title; let stages=(form.stages||[]).map((x,i)=>({code:x.id||("stage_"+(i+1)),name:x.name,kind:"stage",order:i+1,description:x.description||"",requiresInstructorReview:!!x.requiresInstructorCheck,measurementConfig:{}})),checks=(form.instructorCheckpoints||[]).map((x,i)=>({code:x.id||("check_"+(i+1)),name:x.name,kind:"checkpoint",order:stages.length+i+1,description:x.description||"",requiresInstructorReview:true,measurementConfig:{}}));return { title, courseIds:[batchACourseId()], version:{versionNumber:existing&&existing.version?(existing.version.versionNumber||0)+1:1,titleSnapshot:title,publicationState:"Approved",content:form,projectCheckpoints:stages.concat(checks)} }; }
@@ -5702,7 +5767,7 @@ saveStudentProjectCopy = function() { return p6RouteLegacy("saveStudentProjectCo
 createIndividualTechnical = function() { return p6RouteLegacy("createIndividualTechnical", arguments); };
 assignTechnicalToCurrent = function() { return p6RouteLegacy("assignTechnicalToCurrent", arguments); };
 saveStudentTechnical = function() { return p6RouteLegacy("saveStudentTechnical", arguments); };
-createClassTechnical = function() { return runP6UiAction("createClassTechnical", arguments,"classTechCreateResult","classTechCreateButton"); };
+createClassTechnical = function() { if(batchAAuthorityActive()&&!simulationScenarioAuthorityActive())return p6RouteLegacy("createClassTechnical",arguments);return runP6UiAction("createClassTechnical", arguments,"classTechCreateResult","classTechCreateButton"); };
 saveClassTechScore = function() { return p6RouteLegacy("saveClassTechScore", arguments); };
 saveClassTechStatus = function() { return p6RouteLegacy("saveClassTechStatus", arguments); };
 saveTechnicalTemplateEditor = function() { return p6RouteLegacy("saveTechnicalTemplateEditor", arguments); };

@@ -5931,7 +5931,9 @@ async function protectedCreateOrCopyProject(name,args){
         const copy=name==='saveStudentProjectCopy',assignSelected=copy||args[0]!==false,section=activeSection(),day=dateKey(),studentId=copy&&current&&current.id,ids=copy?[studentId]:assignSelected?checkedProjectStudentIds():[],view=navCurrentView;
         if(!editor||!editor.isConnected)throw new Error('Reopen the Project editor.');
         if(assignSelected&&(!section||!ids.length||ids.some(x=>!x)))throw new Error('Choose a current class and at least one Student.');
-        const stillCurrent=()=>batchAAuthorityActive()&&!simulationScenarioAuthorityActive()&&editor.isConnected&&navCurrentView===view&&dateKey()===day&&(!assignSelected||activeSection()&&activeSection().id===section.id)&&(!copy||current&&current.id===studentId)&&(!assignSelected||copy||JSON.stringify(checkedProjectStudentIds())===JSON.stringify(ids));
+        const startProfile=(current&&current.id)||null,startTab=tab,startModalOpen=!!(document.getElementById('modal')&&document.getElementById('modal').classList.contains('show')),startProfileContent=(document.getElementById('modalBody')&&document.getElementById('modalBody').firstElementChild),startNav=navMark.revision||0,sectionId=(section&&section.id)||null;
+        const scopeCurrent=()=>batchAAuthorityActive()&&!simulationScenarioAuthorityActive()&&navCurrentView===view&&(navMark.revision||0)===startNav&&dateKey()===day&&((activeSection()&&activeSection().id)||null)===sectionId&&((current&&current.id)||null)===startProfile&&!!(document.getElementById('modal')&&document.getElementById('modal').classList.contains('show'))===startModalOpen&&(!copy||((current&&current.id)===studentId&&tab===startTab&&(startProfileContent&&startProfileContent.isConnected)));
+        const stillCurrent=()=>scopeCurrent()&&editor.isConnected&&(!assignSelected||copy||JSON.stringify(checkedProjectStudentIds())===JSON.stringify(ids));
         if(copy){
             const title=projectFieldValue('studentCopyProjectTitle');
             if(!title||editor.dataset.copyStudentId!==studentId||!editor.dataset.copyProjectId||!editor.dataset.copyVersionId)throw new Error('Open the exact original Project and enter a new title.');
@@ -5954,7 +5956,7 @@ async function protectedCreateOrCopyProject(name,args){
             else cancelled=true;
         }
         const canRedraw=stillCurrent();if(editor.isConnected)editor.remove();
-        try{await refreshBatchAProjection();if(canRedraw&&navCurrentView===view&&(!assignSelected||activeSection()&&activeSection().id===section.id)){if(copy&&current&&current.id===studentId){current=batchAAuthorityRuntime.projectionCache.get().overlayStudent(current);tab='projects';renderModal();}else refreshProjectDefinitionView();}}catch(error){showArcFeedback(assignment?'Project saved and assigned':'Project saved to bank','Reopen Project Bank to refresh. Do not create the definition again.');return saved;}
+        try{await refreshBatchAProjection();if(canRedraw&&scopeCurrent()){if(copy){current=batchAAuthorityRuntime.projectionCache.get().overlayStudent(current);tab='projects';renderModal();}else refreshProjectDefinitionView();}}catch(error){showArcFeedback(assignment?'Project saved and assigned':'Project saved to bank','Reopen Project Bank to refresh. Do not create the definition again.');return saved;}
         if(assignment)showArcFeedback('Project saved and assigned',assignment.projects.length+' selected Student'+(assignment.projects.length===1?'':'s')+' assigned.');
         else showArcFeedback('Project saved to bank',cancelled?'Assignment canceled. No Student was assigned; use the saved Project to assign later.':'No Student was assigned.');
         return saved;
@@ -5974,10 +5976,22 @@ function protectedProjectEditorVersion(definition,editor,form){
     function retained(newRows,oldRows,same){if(same)return oldRows;return newRows.map(x=>{const matches=oldRows.filter(y=>y.name===x.name);return matches.length===1?Object.assign({},matches[0],x,{id:matches[0].id}):x;});}
     form.stages=retained(form.stages,oldStages,stageSame);form.instructorCheckpoints=retained(form.instructorCheckpoints,oldChecks,checkSame);
     if(form.instructorCheckpoints.some(x=>x.stageId&&!form.stages.some(y=>y.id===x.stageId)))throw new Error('Checkpoint stage IDs must refer to a listed stage.');
-    const used=new Set(),rows=form.stages.concat(form.instructorCheckpoints),out=rows.map((x,i)=>{const code=x.id;if(!code||used.has(code))throw new Error('Stage and checkpoint identifiers must be unique. Rename the conflicting stage or checkpoint.');used.add(code);const previous=native.find(y=>y.code===code&&y.name===x.name),isStage=i<form.stages.length;return Object.assign({},previous||{measurementConfig:{}},{code,name:x.name,order:i+1,requiresInstructorReview:isStage?!!x.requiresInstructorCheck:true});});
+    const used=new Set(),rows=form.stages.concat(form.instructorCheckpoints),sameOrder=rows.length===oldRows.length&&rows.every((x,i)=>x.id===oldRows[i].id&&x.name===oldRows[i].name);
+    const oldNativeByPosition=oldRows.map(x=>native.find(y=>y.code===x.id&&y.name===x.name));
+    if(!sameOrder&&oldNativeByPosition.some((x,i)=>x.order!==i+1))throw new Error('The Project has a native checkpoint order not represented in this editor. Keep the existing rows unchanged to preserve it.');
+    const out=rows.map((x,i)=>{
+        const code=x.id;if(!code||used.has(code))throw new Error('Stage and checkpoint identifiers must be unique. Rename the conflicting stage or checkpoint.');used.add(code);
+        const previous=native.find(y=>y.code===code&&y.name===x.name),isStage=i<form.stages.length;
+        if(!previous)return {code,name:x.name,kind:isStage?'stage':'checkpoint',order:i+1,requiresInstructorReview:isStage?!!x.requiresInstructorCheck:true,measurementConfig:{}};
+        const oldIndex=oldRows.findIndex(y=>y.id===code&&y.name===x.name),old=oldRows[oldIndex],next=Object.assign({},previous);
+        // The UI represents the stage flag, but it does not represent the native checkpoint flag.
+        if(isStage&&!!x.requiresInstructorCheck!==!!old.requiresInstructorCheck)next.requiresInstructorReview=!!x.requiresInstructorCheck;
+        if(i!==oldIndex)next.order=i+1;
+        return next;
+    });
     // Never silently reset a checkpoint's hidden settings when a code is reused by a different row.
     if(out.some(x=>native.some(y=>y.code===x.code&&y.name!==x.name)))throw new Error('Rename or remove the previous checkpoint in a separate edit before reusing its identifier.');
-    if(native.some(y=>!out.some(x=>x.code===y.code)&&(y.enabled===false||Object.keys(y.measurementConfig||{}).length||String(y.description||'').trim())))throw new Error('A removed or renamed checkpoint contains protected settings. Keep that checkpoint unchanged to preserve its configuration.');
+    if(native.some(y=>{if(out.some(x=>x.code===y.code&&x.name===y.name))return false;const oldIndex=oldRows.findIndex(x=>x.id===y.code&&x.name===y.name),shownReview=oldIndex<oldStages.length?!!oldRows[oldIndex].requiresInstructorCheck:true;return y.enabled===false||Object.keys(y.measurementConfig||{}).length||String(y.description||'').trim()||y.requiresInstructorReview!==shownReview;}))throw new Error('A removed or renamed checkpoint contains protected settings. Keep that checkpoint unchanged to preserve its configuration.');
     return {content:form,projectCheckpoints:out};
 }
 async function protectedEditOrCopyProject(name,args){

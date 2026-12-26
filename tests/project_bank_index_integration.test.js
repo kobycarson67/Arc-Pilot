@@ -32,4 +32,6 @@ assert(!/function attendanceRosterPriority\([^]*?if \(hasPass\)/.test(html),'Pro
 assert(has('installOverscrollGuard()'),'Project Bank must preserve Samsung overscroll protection');
 assert(has('function boothBadgeHtml'),'Project Bank must preserve Booth Manager');
 assert(has('FICTIONAL STUDENT DATA ONLY'),'privacy warning must remain');
+assert(has("protectedProjectArchiveRestore(args[0],name==='restoreClassProject')"),'protected archive must route to explicit confirmation');
+assert(has('if(!restore&&!confirm(`Archive "${definition.title}"? Existing Student assignments and all history will remain.`))return null;'),'protected archive must name the exact definition and honor Cancel');
 console.log('PASS Project Bank host integration contracts');

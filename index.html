@@ -5945,6 +5945,7 @@ function protectedProjectEditorVersion(definition,editor,form){
     const used=new Set(),rows=form.stages.concat(form.instructorCheckpoints),out=rows.map((x,i)=>{const code=x.id;if(!code||used.has(code))throw new Error('Stage and checkpoint identifiers must be unique. Rename the conflicting stage or checkpoint.');used.add(code);const previous=native.find(y=>y.code===code&&y.name===x.name),isStage=i<form.stages.length;return Object.assign({},previous||{measurementConfig:{}},{code,name:x.name,order:i+1,requiresInstructorReview:isStage?!!x.requiresInstructorCheck:true});});
     // Never silently reset a checkpoint's hidden settings when a code is reused by a different row.
     if(out.some(x=>native.some(y=>y.code===x.code&&y.name!==x.name)))throw new Error('Rename or remove the previous checkpoint in a separate edit before reusing its identifier.');
+    if(native.some(y=>!out.some(x=>x.code===y.code)&&(y.enabled===false||Object.keys(y.measurementConfig||{}).length||String(y.description||'').trim())))throw new Error('A removed or renamed checkpoint contains protected settings. Keep that checkpoint unchanged to preserve its configuration.');
     return {content:form,projectCheckpoints:out};
 }
 async function protectedEditOrCopyProject(name,args){

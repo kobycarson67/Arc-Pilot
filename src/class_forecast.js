@@ -68,11 +68,13 @@
   function currentActivityFor(state,student,section,day,fictional){
     return fictional?assignedActivityFor(state,student,section,day):liveAssignedActivityFor(student,section,day);
   }
-  function needFor(student,activity){
+  function needFor(student,activity,section,day){
     var project=activeProject(student),need=project?(project.currentNeed||'Ready to Work'):'Needs Next Project';
+    var incomplete=ProjectBank.incompleteCurrentWork(student,section,day)[0]||null;
+    if(!project&&incomplete)return {project:null,activity:activity||null,incomplete:incomplete,need:'Review incomplete assignment',actionable:true};
     if(!project&&activity)return {project:null,activity:activity,need:activity.live?activity.label:activity.type+' Assigned',actionable:!!activity.review};
     var review=project?pendingLiveReview(activity):null;
-    return {project:project,activity:review,projectNeed:project?need:null,need:review&&need==='Ready to Work'?review.label:need,actionable:need!=='Ready to Work'||!!review};
+    return Object.assign({project:project,activity:review,projectNeed:project?need:null,need:review&&need==='Ready to Work'?review.label:need==='Ready to Work'&&incomplete?'Review incomplete assignment':need,actionable:need!=='Ready to Work'||!!review||!!incomplete},incomplete?{incomplete:incomplete}:{});
   }
   function nextUniversalCheckpoint(project){
     if(!ProjectCheckpoints.hasCheckpointData(project))return null;
@@ -88,8 +90,10 @@
     if(next.requiresInstructorCheck||check)return {kind:'instructor_check',label:'Instructor Check',detail:(check&&check.name)||next.name,stageId:next.id};
     return null;
   }
-  function upNextFor(student,definitions,activity){
+  function upNextFor(student,definitions,activity,section,day){
     var project=activeProject(student);
+    var incomplete=ProjectBank.incompleteCurrentWork(student,section,day)[0]||null;
+    if(!project&&incomplete)return {studentId:student.id,studentName:student.name,project:null,activity:activity||null,incomplete:incomplete,next:{kind:'incomplete_assignment',label:'Review incomplete assignment',detail:incomplete.name||'Saved Project assignment'}};
     if(!project&&activity)return {studentId:student.id,studentName:student.name,project:null,activity:activity,next:{kind:'assigned_activity',label:activity.live?activity.label:activity.type+' Assigned',detail:activity.title}};
     if(!project)return {studentId:student.id,studentName:student.name,project:null,next:{kind:'next_project',label:'Next Project Requirement',detail:'No active project is assigned.'}};
     var next=nextUniversalCheckpoint(project),definition=arr(definitions).find(function(item){return item.id===project.templateId;});
@@ -101,15 +105,15 @@
     input=input||{};
     var state=input.state||{},section=input.section||{},day=text(input.day),students=arr(input.students),definitions=arr(input.definitions),positions=[],readAttendance=typeof input.readAttendanceStatus==='function'?input.readAttendanceStatus:function(studentId,sectionId,schoolDate){return attendanceStatus(state,studentId,sectionId,schoolDate);};
     students.forEach(function(student){
-      var visitor=student._physicalPresence==='temporary_shop_visitor',attendance=visitor?'supplemental':readAttendance(student.id,section.id,day),context=needFor(student,currentActivityFor(state,student,section,day,input.fictional===true)),place=student._authoritativeBooth?{id:student._authoritativeBooth.boothId,name:student._authoritativeBooth.displayName||student._authoritativeBooth.code||'Booth',assignment:student._authoritativeBoothAssignment}:booth(state,student.id,section.id,day);
-      positions.push({studentId:student.id,studentName:student.name,attendance:attendance,present:visitor||isPresent(attendance),temporaryVisitor:visitor,project:context.project,activity:context.activity||null,projectNeed:context.projectNeed||null,need:context.need,actionable:context.actionable,booth:place});
+      var visitor=student._physicalPresence==='temporary_shop_visitor',attendance=visitor?'supplemental':readAttendance(student.id,section.id,day),context=needFor(student,currentActivityFor(state,student,section,day,input.fictional===true),section,day),place=student._authoritativeBooth?{id:student._authoritativeBooth.boothId,name:student._authoritativeBooth.displayName||student._authoritativeBooth.code||'Booth',assignment:student._authoritativeBoothAssignment}:booth(state,student.id,section.id,day);
+      positions.push(Object.assign({studentId:student.id,studentName:student.name,attendance:attendance,present:visitor||isPresent(attendance),temporaryVisitor:visitor,project:context.project,activity:context.activity||null,projectNeed:context.projectNeed||null,need:context.need,actionable:context.actionable,booth:place},context.incomplete?{incomplete:context.incomplete}:{}));
     });
     var needs=positions.filter(function(item){return item.actionable;});
     var occupied={};positions.forEach(function(item){if(item.booth)occupied[item.booth.id]=true;});
     return {
       pulse:{present:positions.filter(function(item){return item.present;}).length,working:positions.filter(function(item){return !!item.project;}).length,needYouNow:needs.length,activeBooths:Object.keys(occupied).length,totalStudents:students.length},
       needs:needs,
-      upNext:students.map(function(student,i){return upNextFor(student,definitions,positions[i].activity);}).filter(Boolean),
+      upNext:students.map(function(student,i){return upNextFor(student,definitions,positions[i].activity,section,day);}).filter(Boolean),
       positions:positions
     };
   }

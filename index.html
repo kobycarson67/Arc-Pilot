@@ -3458,7 +3458,7 @@ function closeResolveBoothIssue() { let o = document.getElementById("boothResolv
 function saveResolvedBoothIssue(issueId) { let i = state.boothIssues.find(x => x.id === issueId); if (!i || i.resolvedAt) return; i.resolvedAt = new Date().toISOString(); i.resolutionNote = ((document.getElementById("boothResolutionNote") || {}).value || "").trim(); save(); closeResolveBoothIssue(); showBoothManager(); }
 
 function primaryStudentProject(student) { return ArcProjectBank.primary(((student && student.projects) || []).filter(p=>!protectedIncompleteProject(p))); }
-function fastRosterProjectHtml(student) { let project = ArcProjectBank.primaryCurrentWork(student); if(!project&&student._arcCurrentWorkScope&&ArcClassForecast.liveAssignedActivityFor(student,{id:student._arcCurrentWorkScope.sectionId},student._arcCurrentWorkScope.day))return '<span class="small">No current project • Activity assigned</span>'; if (!project)
+function fastRosterProjectHtml(student) { let project = ArcProjectBank.primaryCurrentWork(student),incomplete=ArcProjectBank.incompleteCurrentWork(student,activeSection(),dateKey())[0]; if(!project&&incomplete)return '<span class="small">Saved assignment needs review</span>'; if(!project&&student._arcCurrentWorkScope&&ArcClassForecast.liveAssignedActivityFor(student,{id:student._arcCurrentWorkScope.sectionId},student._arcCurrentWorkScope.day))return '<span class="small">No current project • Activity assigned</span>'; if (!project)
     return `<button class="btn roster-project-button" onclick="openStudentProjectAssigner('${student.id}')"><span class="roster-project-title">Assign Project</span><span class="roster-stage">No current project</span></button>`;
     return `<button class="btn roster-project-button" onclick="openKnownStudentProject('${student.id}','${project.id}','','','${(student._arcCurrentWorkScope||{}).sectionId||''}','${(student._arcCurrentWorkScope||{}).day||''}')"><span class="roster-project-title">${escapePhotoText(project.name || project.projectTitleSnapshot || "Project")}</span><span class="roster-stage">${escapePhotoText(project.currentStageName || "Assigned")}</span></button>`; }
 function fictionalWorkCueButton(activity,section,day,view,label,roster=false){
@@ -3525,12 +3525,26 @@ function repaintLiveWorkReturn(cue){
     if(cue&&navCurrentView===cue.view&&(activeSection()||{}).id===cue.sectionId&&dateKey()===cue.day&&origin===cue.origin&&!current)
         (cue.view==='forecast'?renderClassForecast:renderRoster)({preserveTransientUi:true});
 }
+function incompleteAssignmentCue(studentId,project,section,day){
+    return '<button class="btn roster-need-button need-attention" onclick="openIncompleteCurrentProject(\''+escapePhotoText(studentId)+'\',\''+escapePhotoText(project.id)+'\',\''+escapePhotoText((section||{}).id||'')+'\',\''+escapePhotoText(day)+'\')"><b>Review incomplete assignment</b><span class="roster-stage">'+escapePhotoText(project.name||'Saved Project')+'</span></button>';
+}
+function openIncompleteCurrentProject(studentId,projectId,sectionId,day){
+    const section=activeSection();
+    if(!section||section.id!==sectionId||dateKey()!==day||!batchAAuthorityActive()||simulationScenarioAuthorityActive())return alert('Class or date changed. Reopen Fast Roster or Forecast.');
+    const student=fastRosterPhysicalPresence(section).students.find(x=>x.id===studentId),project=ArcProjectBank.incompleteCurrentWork(student,section,day).find(x=>x.id===projectId);
+    if(!project)return alert('Assignment changed. Reopen Fast Roster or Forecast.');
+    openStudent(studentId);tab='projects';renderModal();
+    const target=Array.from(document.querySelectorAll('[data-student-project-id]')).find(x=>x.getAttribute('data-student-project-id')===projectId);
+    if(target&&target.scrollIntoView)target.scrollIntoView({block:'start'});
+}
 function fastRosterNeedHtml(student,section=activeSection()) {
     const day=dateKey(),project=ArcProjectBank.primaryCurrentWork(student),allWork=section?ArcClassForecast.currentActivityFor(state,student,section,day,fictionalAssignmentSupported()):null,work=project?ArcClassForecast.pendingLiveReview(allWork):allWork;
     const activityCue=work?currentActivityCueButton(work,section,day,'roster','<b>'+escapePhotoText(work.live?work.label:work.type+' Assigned')+'</b><span class="roster-stage">'+escapePhotoText(work.title)+'</span>',true):'';
+    const incomplete=ArcProjectBank.incompleteCurrentWork(student,section,day)[0],incompleteCue=incomplete?incompleteAssignmentCue(student.id,incomplete,section,day):'';
+    if(!project&&incomplete)return work?'<div style="display:grid;gap:5px">'+incompleteCue+activityCue+'</div>':incompleteCue;
     if(!project&&work)return activityCue;
     let need = project ? (project.currentNeed || "Ready to Work") : "Needs Next Project", attention = need !== "Ready to Work"; const projectCue=`<button class="btn roster-need-button ${attention ? "need-attention" : ""}" onclick="${project ? `openKnownStudentProject('${student.id}','${project.id}','','','${(student._arcCurrentWorkScope||{}).sectionId||''}','${(student._arcCurrentWorkScope||{}).day||''}')` : `openStudentProjectAssigner('${student.id}')`}"><b>${escapePhotoText(need)}</b><span class="roster-stage">${attention ? "Tap to update" : "Operational status"}</span></button>`;
-    return work?'<div style="display:grid;gap:5px">'+projectCue+activityCue+'</div>':projectCue;
+    return work||incompleteCue?'<div style="display:grid;gap:5px">'+projectCue+activityCue+incompleteCue+'</div>':projectCue;
 }
 function openStudentProjectAssigner(studentId) { openStudent(studentId); tab = "projects"; renderModal(); showProjectAssigner(); }
 function openKnownStudentProject(studentId, assignmentId, checkpointId = "", stageId = "", expectedSectionId = "", expectedDay = "") {
@@ -3812,19 +3826,21 @@ function lessonPlanbookHtml(l) {
 function classForecastProjectLabel(project) { return project ? (project.name || project.projectTitleSnapshot || "Project") : "No active project"; }
 function classForecastOpenStudent(studentId, assignmentId, checkpointId = "", stageId = "", expectedSectionId = "", expectedDay = "") { if (!assignmentId) { openStudentProjectAssigner(studentId); return; } openKnownStudentProject(studentId, assignmentId, checkpointId, stageId, expectedSectionId, expectedDay); }
 function classForecastEntryHtml(item, includeAction, section = activeSection(), day = dateKey()) {
-    let project = item.project ? classForecastProjectLabel(item.project) : item.activity ? item.activity.title : "No active project", checkpoint = item.project ? (item.project.currentStageName || "Assigned") : item.activity ? item.activity.type : "Needs next project", booth = item.booth ? item.booth.name : "No booth assigned";
+    let project = item.project ? classForecastProjectLabel(item.project) : item.activity ? item.activity.title : "No active project", checkpoint = item.project ? (item.project.currentStageName || "Assigned") : item.incomplete?"Incomplete saved assignment":item.activity ? item.activity.type : "Needs next project", booth = item.booth ? item.booth.name : "No booth assigned";
     let assignmentId = item.project && item.project.id, ready = item.project && ArcProjectCheckpoints.hasCheckpointData(item.project) ? ArcProjectCheckpoints.viewForProject(item.project).checkpoints.find(row => row.status === "ready_for_review") : null;
-    let projectAction=includeAction&&(item.project||!item.activity)?`<br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId || ""}','${ready ? ready.id : ""}','','${(section||{}).id||''}','${day}')">${assignmentId ? "Open Exact Project" : "Assign Next Project"}</button>`:"";
+    let projectAction=includeAction&&(item.project||!item.activity&&!item.incomplete)?`<br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId || ""}','${ready ? ready.id : ""}','','${(section||{}).id||''}','${day}')">${assignmentId ? "Open Exact Project" : "Assign Next Project"}</button>`:"";
     let activityAction=item.activity&&includeAction?'<br>'+currentActivityCueButton(item.activity,section,day,'forecast',item.activity.reviewOnly?'Open Activity Review':'Open Activity'):"";
+    let incompleteAction=item.incomplete&&includeAction?'<br>'+incompleteAssignmentCue(item.studentId,item.incomplete,section,day):"";
     let extra=item.project&&item.activity?'<br><span class="small">'+escapePhotoText(item.activity.label)+' - '+escapePhotoText(item.activity.title)+'</span>':"";
-    return `<div class="entryrow"><div><b>${escapePhotoText(item.studentName)}</b>${item.temporaryVisitor?' <span class="pill warn">Temporary visitor</span>':''}<br><span class="small">${escapePhotoText(project)} · ${escapePhotoText(checkpoint)} · ${escapePhotoText(booth)}</span>${extra}</div><div><b>${escapePhotoText(item.need)}</b>${projectAction}${activityAction}</div></div>`;
+    return `<div class="entryrow"><div><b>${escapePhotoText(item.studentName)}</b>${item.temporaryVisitor?' <span class="pill warn">Temporary visitor</span>':''}<br><span class="small">${escapePhotoText(project)} · ${escapePhotoText(checkpoint)} · ${escapePhotoText(booth)}</span>${extra}</div><div><b>${escapePhotoText(item.need)}</b>${projectAction}${activityAction}${incompleteAction}</div></div>`;
 }
 function classForecastNextEntryHtml(item,sec,day){
     let assignmentId=item.project&&item.project.id,checkpointId=item.next.checkpointId||"",stageId=item.next.stageId||"";
-    let projectNext=item.next.kind!=='assigned_activity',projectAction=projectNext||item.project?`<br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId||""}','${checkpointId}','${stageId}','${sec.id}','${day}')">${assignmentId?"Open Project":"Assign Next Project"}</button>`:"";
+    let projectNext=item.next.kind!=='assigned_activity',projectAction=(projectNext&&!item.incomplete)||item.project?`<br><button class="btn" onclick="classForecastOpenStudent('${item.studentId}','${assignmentId||""}','${checkpointId}','${stageId}','${sec.id}','${day}')">${assignmentId?"Open Project":"Assign Next Project"}</button>`:"";
     let activityAction=item.activity?'<br>'+currentActivityCueButton(item.activity,sec,day,'forecast',item.activity.reviewOnly?'Open Activity Review':'Open Activity'):"";
+    let incompleteAction=item.incomplete?'<br>'+incompleteAssignmentCue(item.studentId,item.incomplete,sec,day):'';
     let additional=item.activity&&projectNext?'<br><b>'+escapePhotoText(item.activity.label)+'</b><br><span class="small">'+escapePhotoText(item.activity.title)+'</span>':"";
-    return `<div class="entryrow"><div><span class="pill">Up Next - ${escapePhotoText(item.next.label)}</span> <b>${escapePhotoText(item.studentName)}</b>${item.project?'<br><span class="small">'+escapePhotoText(classForecastProjectLabel(item.project))+'</span>':''}</div><div><b>${escapePhotoText(item.next.detail)}</b>${projectAction}${additional}${activityAction}</div></div>`;
+    return `<div class="entryrow"><div><span class="pill">Up Next - ${escapePhotoText(item.next.label)}</span> <b>${escapePhotoText(item.studentName)}</b>${item.project?'<br><span class="small">'+escapePhotoText(classForecastProjectLabel(item.project))+'</span>':''}</div><div><b>${escapePhotoText(item.next.detail)}</b>${projectAction}${additional}${activityAction}${incompleteAction}</div></div>`;
 }
 function renderClassForecast(options = {}) {
     ensureBoothModel(); closeExpiredBoothAssignments(); ensureProjectBank();
@@ -4560,9 +4576,7 @@ function projectScore(p) {
 function projectRubricAreas() { return batchAAuthorityActive() ? PROJECT_RUBRIC.filter(r => r.id !== "safety") : PROJECT_RUBRIC; }
 // Saved Activity assignments without exact Project ownership are read-only.
 function protectedIncompleteProject(p){
-    if(!batchAAuthorityActive()||simulationScenarioAuthorityActive()||!p||!p._authority)return false;
-    const a=p._authority,project=a.project,studentActivity=a.studentActivity,assignment=a.assignment,version=a.version,definition=a.definition;
-    return !!(definition&&definition.type==='Project'&&(!project||!studentActivity||!assignment||!version||project.studentActivityId!==studentActivity.studentActivityId||project.studentId!==studentActivity.studentId||project.enrollmentId!==studentActivity.enrollmentId||project.versionId!==version.versionId||assignment.assignmentId!==studentActivity.assignmentId||assignment.versionId!==version.versionId));
+    return batchAAuthorityActive()&&!simulationScenarioAuthorityActive()&&ArcProjectBank.incompleteProtectedProject(p);
 }
 function incompleteProjectCard(student,p){
     const a=p._authority,assignment=a.assignment,version=a.version;

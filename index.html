@@ -5675,6 +5675,41 @@ function projectFieldValue(id) { let el = document.getElementById(id); return el
 function projectListValue(id) { return projectFieldValue(id).split(/[,\n]/).map(x => x.trim()).filter(Boolean); }
 function projectMaterialsValue(id) { return projectFieldValue(id).split("\n").map(line => { let parts = line.split("|").map(x => x.trim()); return { name: parts[0] || "", quantity: parts[1] || "", notes: parts[2] || "" }; }).filter(x => x.name); }
 
+
+function projectPhysicalStockReferenceHtml(raw) {
+    const validId=id=>typeof id==='string'&&id.trim().length>0&&id===id.trim(),positive=n=>typeof n==='number'&&Number.isFinite(n)&&n>0;
+    const intro='<p class="small">Recorded physical pieces only. This reference does not verify a cut plan, confirm stock on hand, or reserve material.</p>';
+    if(!raw||!Array.isArray(raw.definitions)||!Array.isArray(raw.pieces))return intro+'<p>No physical stock records are loaded. Save or close this draft before opening Material Inventory to manage stock.</p>';
+    const dCounts=new Map(),pCounts=new Map(),defs=new Map(),groups=new Map();let uncertain=false;
+    for(const d of raw.definitions){if(!d||!validId(d.id)){uncertain=true;continue;}dCounts.set(d.id,(dCounts.get(d.id)||0)+1);}
+    for(const d of raw.definitions){
+        if(!d||!validId(d.id)||dCounts.get(d.id)!==1||!['linear','plate'].includes(d.kind)||typeof d.name!=='string'||!d.name.trim()||typeof d.archived!=='boolean'){uncertain=true;continue;}
+        if(!d.archived){defs.set(d.id,d);groups.set(d.id,new Map());}
+    }
+    for(const p of raw.pieces){if(!p||!validId(p.id)){uncertain=true;continue;}pCounts.set(p.id,(pCounts.get(p.id)||0)+1);}
+    for(const p of raw.pieces){
+        if(!p||!validId(p.id)||pCounts.get(p.id)!==1||!validId(p.definitionId)||!['available','consumed','scrap'].includes(p.status)){uncertain=true;continue;}
+        if(p.status!=='available')continue;
+        const d=defs.get(p.definitionId);
+        if(!d){if(!raw.definitions.some(x=>x&&x.id===p.definitionId&&dCounts.get(x.id)===1&&x.archived===true))uncertain=true;continue;}
+        if(p.kind!==d.kind||!positive(p.lengthInches)||(p.kind==='plate'&&(!positive(p.widthInches)||!positive(p.thicknessInches)))){uncertain=true;continue;}
+        const group=groups.get(d.id),key=JSON.stringify(p.kind==='plate'?[p.lengthInches,p.widthInches,p.thicknessInches]:[p.lengthInches]);
+        group.set(key,(group.get(key)||0)+1);
+    }
+    const rows=[...defs.values()].sort((a,b)=>a.name.localeCompare(b.name)).map(d=>{
+        const g=[...groups.get(d.id).entries()].map(([key,count])=>({dims:JSON.parse(key),count})).sort((a,b)=>a.dims[0]-b.dims[0]||((a.dims[1]||0)-(b.dims[1]||0))||((a.dims[2]||0)-(b.dims[2]||0)));
+        const info=[d.profile,d.grade,d.location].filter(x=>typeof x==='string'&&x.trim()).map(escapePhotoText).join(' · ');
+        const sizes=g.map(r=>'<div class="small">'+escapePhotoText(materialLength(r.dims[0]))+(d.kind==='plate'?' × '+escapePhotoText(materialLength(r.dims[1]))+' × '+escapePhotoText(inventoryNumber(r.dims[2]))+' in':'')+' — '+r.count+' recorded</div>').join('');
+        return '<div class="entryrow"><div><b>'+escapePhotoText(d.name)+'</b>'+(info?'<br><span class="small">'+info+'</span>':'')+'</div><div>'+(sizes||'<span class="small">No verified available pieces listed</span>')+'</div></div>';
+    }).join('');
+    return intro+(uncertain?'<p class="banner">Some recorded stock could not be verified and is not included here. Do not infer a shortage or availability from incomplete records.</p>':'')+(rows||'<p class="small">No verified active material definitions are listed.</p>');
+}
+function toggleProjectPhysicalStockReference(button) {
+    const editor=button&&button.closest('#projectManageOverlay'),panel=editor&&editor.querySelector('[data-project-physical-stock-reference]');
+    if(!editor||!editor.isConnected||!panel)return;
+    const open=panel.hidden;if(open)panel.innerHTML=projectPhysicalStockReferenceHtml(state.materialInventory);else panel.innerHTML='';
+    panel.hidden=!open;button.textContent=open?'Hide Physical Material Inventory':'View Physical Material Inventory';button.setAttribute('aria-expanded',String(open));
+}
 function projectInventoryPlanningHtml(kind,definition){
     let equipment=kind==='equipment',label=equipment?'Equipment':'Materials',inventory=ensureInventoryModel(),selectedMaterials=new Map(),selectedEquipment=new Set((definition&&definition.futureLinks&&definition.futureLinks.inventoryEquipmentIds)||[]);
     (definition&&definition.materials||[]).filter(x=>x.inventoryItemId).forEach(x=>{let rows=selectedMaterials.get(x.inventoryItemId)||[];rows.push(x);selectedMaterials.set(x.inventoryItemId,rows);});
@@ -5687,7 +5722,7 @@ function projectInventoryPlanningHtml(kind,definition){
         return `<label class="entryrow inventory-selector-option" data-inventory-option-row data-search="${escapePhotoText((item.name+' '+item.location+' '+item.notes).toLowerCase())}"><span><input class="pb-${kind}-choice" type="checkbox" value="${escapePhotoText(item.id)}" data-name="${escapePhotoText(item.name)}" data-unit="${escapePhotoText(item.unit)}" ${equipment?'':`data-prior-materials="${escapePhotoText(JSON.stringify(plans))}" data-preserve-materials="${preserve?'true':'false'}"`} ${selected.has(item.id)?'checked':''} ${preserve?'disabled':''} onchange="updateInventorySelectorSummary(this)"> <b>${escapePhotoText(item.name)}</b>${unavailable?' <span class="pill warn">Historical / unavailable</span>':''}${plans.length>1?' <span class="pill warn">Multiple historical material requirements retained</span>':''}${linkOnly?' <span class="pill warn">Historical link only; material requirements not recorded</span>':''}<br><span class="small">${inventoryCategoryLabel(item.category)} · ${escapePhotoText(item.unit)} · ${escapePhotoText(item.location||'No location')}</span></span>${equipment?'':`<span class="inventory-material-plan"><input aria-label="Planned quantity for ${escapePhotoText(item.name)}" class="pb-material-quantity" data-item-id="${escapePhotoText(item.id)}" value="${escapePhotoText(plan.quantity||'')}" placeholder="planned qty" style="width:110px" ${preserve?'disabled':''}><input aria-label="Dimensions for ${escapePhotoText(item.name)}" class="pb-material-dimensions" data-item-id="${escapePhotoText(item.id)}" value="${escapePhotoText(plan.dimensions||'')}" placeholder="dimensions" style="width:130px" ${preserve?'disabled':''}></span>`}</label>`;
     }).join('');
     let empty=equipment?'No matching inventory items exist yet. Add them in Equipment Inventory; they will appear here automatically.':'No generic material planning links exist yet. This does not mean that physical steel stock is unavailable.';
-    return `<section class="card project-inventory-planner"><div class="row"><div><h3>${label} from Inventory${equipment?'':' (planning links)'}</h3><p class="small">Planning selections never reserve, consume, book, or decrement inventory.${equipment?'':' Physical Material Inventory stock is tracked separately; this picker does not verify on-hand pieces or quantities.'}</p></div><button type="button" class="btn" onclick="${equipment?'renderEquipmentInventory()':'renderInventory()'}">${equipment?'Manage Equipment Inventory':'View Physical Material Inventory'}</button></div>${inventoryMultiSelectHtml('projectInventoryOptions_'+kind,label,kind,selected.size,rows,`<div class="banner">${empty}</div>`)}</section>`;
+    return `<section class="card project-inventory-planner"><div class="row"><div><h3>${label} from Inventory${equipment?'':' (planning links)'}</h3><p class="small">Planning selections never reserve, consume, book, or decrement inventory.${equipment?'':' Physical Material Inventory stock is tracked separately; this picker does not verify on-hand pieces or quantities.'}</p></div>${equipment?'<button type="button" class="btn" onclick="renderEquipmentInventory()">Manage Equipment Inventory</button>':'<button type="button" class="btn" aria-expanded="false" onclick="toggleProjectPhysicalStockReference(this)">View Physical Material Inventory</button>'}</div>${equipment?'':'<div data-project-physical-stock-reference hidden></div>'}${inventoryMultiSelectHtml('projectInventoryOptions_'+kind,label,kind,selected.size,rows,`<div class="banner">${empty}</div>`)}</section>`;
 }
 function selectedProjectInventoryMaterials(){
     return [...document.querySelectorAll('.pb-material-choice:checked')].flatMap(choice=>{

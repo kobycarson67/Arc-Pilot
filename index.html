@@ -4413,7 +4413,7 @@ function renderModalObsolete() {
    <tr><td>Fabrication & Projects</td><td>${g.project == null ? "—" : g.project.toFixed(1) + "%"}</td><td>25%</td></tr>
    <tr><td>Technical Knowledge</td><td>${g.tech == null ? "—" : g.tech.toFixed(1) + "%"}</td><td>15%</td></tr>
    <tr><td>Workplace & Shop Practices</td><td>${g.work == null ? "—" : g.work.toFixed(1) + "%"}</td><td>10%</td></tr></table>
-   <div class="card" style="margin-top:10px"><div class="small">Weighted grade snapshot</div><div class="big">${g.total == null ? "—" : g.total.toFixed(1) + "%"}</div>${batchBAuthorityActive() ? batchBGradeStatusHtml(g) : '<p class="small">Not Assessed competency ratings are excluded rather than treated as zero.</p>'}</div>${gradeMathExplanationHtml(s)}${studentGradeDetailHtml(s)}`;
+   <div class="card" style="margin-top:10px"><div class="small">Weighted grade snapshot</div><div class="big">${g.total == null ? "—" : g.total.toFixed(1) + "%"}</div>${batchBAuthorityActive() ? batchBGradeStatusHtml(g) : '<p class="small">Not Assessed competency ratings are excluded rather than treated as zero.</p>'}</div>${gradeMathExplanationHtml(s)}${batchBAuthorityActive()?privateTechnicalGradeHandoffHtml(s):""}${studentGradeDetailHtml(s)}`;
     }
     if (tab === "openshop") {
         let gs = gaps(s).slice(0, 3);
@@ -4492,7 +4492,7 @@ function renderModal() {
    <tr><td>Fabrication & Projects</td><td>${g.project == null ? "—" : g.project.toFixed(1) + "%"}</td><td>25%</td></tr>
    <tr><td>Technical Knowledge</td><td>${g.tech == null ? "—" : g.tech.toFixed(1) + "%"}</td><td>15%</td></tr>
    <tr><td>Workplace & Shop Practices</td><td>${g.work == null ? "—" : g.work.toFixed(1) + "%"}</td><td>10%</td></tr></table>
-   <div class="card" style="margin-top:10px"><div class="small">Weighted grade snapshot</div><div class="big">${g.total == null ? "—" : g.total.toFixed(1) + "%"}</div>${batchBAuthorityActive() ? batchBGradeStatusHtml(g) : '<p class="small">Not Assessed competency ratings are excluded rather than treated as zero.</p>'}</div>${gradeMathExplanationHtml(s)}${studentGradeDetailHtml(s)}`;
+   <div class="card" style="margin-top:10px"><div class="small">Weighted grade snapshot</div><div class="big">${g.total == null ? "—" : g.total.toFixed(1) + "%"}</div>${batchBAuthorityActive() ? batchBGradeStatusHtml(g) : '<p class="small">Not Assessed competency ratings are excluded rather than treated as zero.</p>'}</div>${gradeMathExplanationHtml(s)}${batchBAuthorityActive()?privateTechnicalGradeHandoffHtml(s):""}${studentGradeDetailHtml(s)}`;
     }
     if (tab === "openshop") {
         let gs = gaps(s).slice(0, 3);
@@ -5582,6 +5582,35 @@ function renderGradebook(view) {
     let summary = `<div class="card"><div class="row"><div><h3>Current Grade Snapshot</h3><div class="small">These category and weighted totals use the same calculation shown in each student's profile.</div></div><span class="pill">${list.length} students</span></div><div style="overflow-x:auto"><table><tr><th style="position:sticky;left:0;background:var(--card,#fff);z-index:2">Student</th><th>Skill 50%</th><th>Projects 25%</th><th>Technical 15%</th><th>Workplace 10%</th><th>Weighted Snapshot</th></tr>${gradebookSummaryRows(list)}</table></div></div>`;
     let body = view === "summary" ? summary : view === "competencies" ? gradebookCompetencyTable(list, sec.course) : view === "projects" ? gradebookProjectTable(list) : view === "technical" ? gradebookTechnicalTable(list, sec) : view === "workplace" ? gradebookWorkplaceTable(list) : summary + gradebookCompetencyTable(list, sec.course) + gradebookProjectTable(list) + gradebookTechnicalTable(list, sec) + gradebookWorkplaceTable(list);
     document.getElementById("app").innerHTML = `<button class="btn" onclick="renderRoster()">← Back to Roster</button><div class="row"><div><h2>${sec.period}${ordinal(sec.period)} Period — Gradebook</h2><div class="small">${sec.name} • ${courseLabel(sec.course)} • ${state.academicYear} • ${state.semester}</div></div></div><div class="tabs">${tabs.map(t => `<button class="tab ${view === t[0] ? "on" : ""}" onclick="renderGradebook('${t[0]}')">${t[1]}</button>`).join("")}</div><div class="card"><p class="small"><b>Current-term protection:</b> records explicitly stamped for another section, semester, or school year are excluded from this gradebook. Current records are stamped with ${state.academicYear} • ${state.semester}. <b>${sc.legacy} legacy/unscoped</b> record(s) are still included so older prototype data is not silently lost; they are identified in detailed views.</p><p class="small"><b>Transfer workflow:</b> choose a category above for a cleaner grid, then copy those values into the school's official gradebook. Tap any grade cell to open that student's existing source record. This page does not create duplicate grades.</p></div>${body}`;
+}
+const privateTechnicalGradeHandoffsInFlight=new Set();
+function privateTechnicalGradeHandoffContext(studentId){
+    const sec=activeSection(),period=batchBAuthorityRuntime&&batchBAuthorityRuntime.gradingPeriodId,day=dateKey();
+    if(!batchBAuthorityActive()||!sec||!period)return null;
+    const scope=academicConsumerProjection(day).scopeForStudent(studentId,sec.id),view=batchBRead(studentId,sec.id);
+    if(!scope||!view||!view.scope||scope.studentId!==studentId||scope.sectionId!==sec.id||view.scope.enrollmentId!==scope.enrollmentId)return null;
+    return {studentId,sectionId:sec.id,enrollmentId:scope.enrollmentId,schoolDate:day,gradingPeriodId:period,navigationRevision:String(navMark.revision||0),sources:(view.approvedGradeSources||[]).filter(x=>!x.posted&&!x.superseded&&x.assessmentResult&&x.assessmentResult.studentId===studentId&&x.assessmentResult.enrollmentId===scope.enrollmentId&&x.assessmentResult.sourceType==='ActivityAttempt'&&x.assessmentResult.category==='Technical Knowledge')};
+}
+function privateTechnicalGradeHandoffHtml(s){
+    const c=privateTechnicalGradeHandoffContext(s.id);if(!c||!c.sources.length)return '';
+    return '<section class="card"><h3>Technical scores awaiting Gradebook</h3><p class="small">Only this student is shown. Add a completed score to ARC Gradebook explicitly; saving a score does not post it automatically.</p>'+c.sources.map(x=>{const r=x.assessmentResult,h=x.handoff||{},key=r.assessmentResultId,allowed=h.allowed&&!h.correction&&!privateTechnicalGradeHandoffsInFlight.has(key);return '<div class="entryrow"><span><b>'+escapePhotoText(h.title||r.sourceType)+'</b><br><span class="small">'+escapePhotoText(String(r.percentage))+'%'+(h.sourceDate?' | '+escapePhotoText(h.sourceDate):'')+(h.periodLabel?' | '+escapePhotoText(h.periodLabel):'')+'</span></span>'+(allowed?'<button class="btn" data-private-technical-grade-source="'+escapePhotoText(key)+'" data-student-id="'+escapePhotoText(c.studentId)+'" data-enrollment-id="'+escapePhotoText(c.enrollmentId)+'" data-section-id="'+escapePhotoText(c.sectionId)+'" data-school-date="'+escapePhotoText(c.schoolDate)+'" data-grading-period-id="'+escapePhotoText(c.gradingPeriodId)+'" data-navigation-revision="'+escapePhotoText(c.navigationRevision)+'" onclick="postPrivateTechnicalGradeSource(this)">Add to ARC Gradebook</button>':'<span class="small">'+escapePhotoText(privateTechnicalGradeHandoffsInFlight.has(key)?'Recording score…':h.message||'Original grading quarter is not verified.')+'</span>')+'</div>'}).join('')+'</section>';
+}
+function privateTechnicalGradeButtonCurrent(button,shown){
+    const modal=document.getElementById('modal'),sec=activeSection();
+    return !!(button&&button.isConnected&&modal&&modal.classList.contains('show')&&modal.contains(button)&&current&&current.id===shown.studentId&&tab==='grades'&&sec&&sec.id===shown.sectionId&&dateKey()===shown.schoolDate&&batchBAuthorityRuntime&&batchBAuthorityRuntime.gradingPeriodId===shown.gradingPeriodId&&String(navMark.revision||0)===shown.navigationRevision);
+}
+async function postPrivateTechnicalGradeSource(button){
+    const shown=button&&button.dataset?Object.freeze({...button.dataset}):null;if(!shown||!privateTechnicalGradeButtonCurrent(button,shown))return;
+    const id=shown.privateTechnicalGradeSource;if(!id||privateTechnicalGradeHandoffsInFlight.has(id))return;
+    const c=privateTechnicalGradeHandoffContext(shown.studentId),source=c&&c.sources.find(x=>x.assessmentResult.assessmentResultId===id);
+    if(!c||c.enrollmentId!==shown.enrollmentId||c.sectionId!==shown.sectionId||c.schoolDate!==shown.schoolDate||c.gradingPeriodId!==shown.gradingPeriodId||!source||!source.handoff||!source.handoff.allowed||source.handoff.correction){showArcFeedback('Score was not added','Reopen this student’s Grades to review the current score and original grading quarter.');return;}
+    privateTechnicalGradeHandoffsInFlight.add(id);button.disabled=true;button.textContent='Recording…';let committed=false;
+    try{
+        await routeGradebookAuthority('post-approved-source',{studentId:c.studentId,enrollmentId:c.enrollmentId,sectionId:c.sectionId,schoolDate:c.schoolDate,gradingPeriodId:c.gradingPeriodId,assessmentResultId:id,createdBy:'Instructor',provenance:{source:'normal-arc-private-technical-handoff'}});
+        committed=true;if(privateTechnicalGradeButtonCurrent(button,shown)){renderModal();showArcFeedback('Score added','The score was added to this student’s ARC Gradebook.');}else showArcFeedback('Earlier score added','The previously selected score was recorded. Your current view was not changed.');
+    }catch(error){
+        const saved=committed||error.gradebookWriteCommitted;if(privateTechnicalGradeButtonCurrent(button,shown)&&!saved){button.disabled=false;button.textContent='Add to ARC Gradebook';}showArcFeedback(saved?'Score added':'Score was not added',saved?'Reopen Grades to refresh the recorded score; do not add it again.':error.message||'Reopen Grades to review the original quarter.');
+    }finally{privateTechnicalGradeHandoffsInFlight.delete(id);}
 }
 function studentGradeDetailHtml(s) {
     let cc = COMP[operationalCourse()] || [], projects = currentScopedProjects(s), tech = currentScopedTechnical(s), weeks = currentScopedWorkplaceWeeks(s);

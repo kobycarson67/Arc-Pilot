@@ -11,6 +11,7 @@ assert.deepEqual(execute({equipmentRequirements:[],futureLinks:{inventoryEquipme
 {ids:['missing'],names:[]});
 assert.deepEqual(execute(null,[['new','New equipment']],'Manual, description\nAnother tool'),{ids:['new'],names:['Manual, description','Another tool','New equipment']});
 assert.deepEqual(execute({equipmentRequirements:['Old text'],futureLinks:{inventoryEquipmentIds:[]}},[],'Old text'),{ids:[],names:['Old text']});
+assert.deepEqual(execute({equipmentRequirements:['Historical label\r\nsecond line','Another label'],futureLinks:{inventoryEquipmentIds:[]}},[],'Historical label\nsecond line\nAnother label'),{ids:[],names:['Historical label\r\nsecond line','Another label']});
 assert(html.includes('Multiple historical equipment links retained'));
 assert(html.includes('Unavailable historical equipment link ('));
 assert(html.includes('Existing requirement text is retained independently of inventory links.'));

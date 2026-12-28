@@ -5764,7 +5764,7 @@ function selectedProjectEquipment(previousIds=[]){
 function projectEquipmentRequirementNames(existing,selectedEquipment){
     const previous=(existing&&existing.equipmentRequirements)||[],previousIds=(existing&&existing.futureLinks&&existing.futureLinks.inventoryEquipmentIds)||[];
     const raw=document.getElementById('pbEquipment').value;
-    const names=raw===previous.join('\n')?previous.slice():raw.split('\n').map(x=>x.trim()).filter(Boolean);
+    const names=raw===previous.join('\n').replace(/\r\n?/g,'\n')?previous.slice():raw.split('\n').map(x=>x.trim()).filter(Boolean);
     return names.concat(selectedEquipment.filter(x=>!previousIds.includes(x.id)).map(x=>x.name));
 }
 function projectStagesValue(id) { return projectFieldValue(id).split("\n").map((line, index) => { let parts = line.split("|").map(x => x.trim()), name = parts[0]; return name ? { id: name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "stage_" + (index + 1), name, requiresInstructorCheck: (parts[1] || "").toLowerCase() === "check" } : null; }).filter(Boolean); }

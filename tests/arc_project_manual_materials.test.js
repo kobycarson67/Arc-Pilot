@@ -1,0 +1,16 @@
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const html=fs.readFileSync('index.html','utf8'),code=html.slice(html.indexOf('const projectManualMaterialFields='),html.indexOf('function projectDefinitionForm('));
+const fields=['name','quantity','unit','dimensions','notes'];
+const normal=s=>String(s||'').replace(/\r\n?/g,'\n');
+const row=(prior,i,changes={},locked=false)=>({dataset:{manualIndex:String(i),manualLocked:locked?'true':'false'},hasAttribute:k=>k==='data-manual-index',querySelector:s=>({value:changes[s.match(/"([^"]+)"/)[1]]??normal(prior[s.match(/"([^"]+)"/)[1]])})});
+const newRow=x=>({dataset:{},hasAttribute:()=>false,querySelector:s=>({value:x[s.match(/"([^"]+)"/)[1]]||''})});
+let nodes=[],quick='';
+const document={querySelector:()=>({querySelectorAll:()=>nodes})};
+const fn=Function('document','projectFieldValue','escapePhotoText',code+';return {collectProjectManualMaterials,projectManualMaterialEditable,projectManualMaterialsHtml}')(document,()=>quick,s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'));
+const a={name:'Flat | grade A',quantity:'',unit:'pieces',dimensions:'2 x 5 in.',notes:'\r\nline A\r\nline B',inventoryItemId:''},link={name:'Missing linked',inventoryItemId:'missing',quantity:'2'},b={name:'Flat',quantity:'3',unit:'pieces',dimensions:'3 x 8 in.',notes:'note'},opaque={name:'Future',extra:{format:'new'}},prior={materials:[a,link,b,opaque]},orig=JSON.stringify(prior);
+nodes=[row(a,0),row(b,2),row(opaque,3,{},true)];assert.deepEqual(fn.collectProjectManualMaterials(prior,[link]),prior.materials);assert.equal(JSON.stringify(prior),orig);
+nodes=[row(a,0,{quantity:'5'}),row(b,2),row(opaque,3,{},true),newRow({name:'New | pipe',unit:'pieces',notes:'Line A\nLine B'})];quick='Quick | | note';
+assert.deepEqual(fn.collectProjectManualMaterials(prior,[link]),[{...a,quantity:'5'},link,b,opaque,{name:'New | pipe',quantity:'',unit:'pieces',dimensions:'',notes:'Line A\nLine B',inventoryItemId:''},{name:'Quick',quantity:'',unit:'',dimensions:'',notes:'note',inventoryItemId:''}]);
+quick='bad | 1 | note | extra';assert.throws(()=>fn.collectProjectManualMaterials(prior,[link]),/Quick add/);quick='';nodes=[row(a,0),row(a,0)];assert.throws(()=>fn.collectProjectManualMaterials(prior,[link]),/changed/);
+assert(!fn.projectManualMaterialEditable(opaque));const markup=fn.projectManualMaterialsHtml(prior);assert(markup.includes('data-manual-index="0"')&&markup.includes('Historical material')&&markup.includes('Quick add new materials'));assert(!markup.includes('data-manual-index="1"'));assert.equal(JSON.stringify(prior),orig);
+console.log('PASS manual Project materials preserve historical row order, exact units/dimensions/notes, unknown shapes, explicit edits and safe quick add.');

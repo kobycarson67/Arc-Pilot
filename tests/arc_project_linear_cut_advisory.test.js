@@ -19,6 +19,8 @@ assert.match(out([row('B',72)],{...raw,pieces:raw.pieces.concat(piece('bad','B',
 assert.match(out([row('B',72)],{...raw,pieces:raw.pieces.concat(piece('bad','B',NaN))}),/not assessed/);
 assert.match(out([row('B',72)],{...raw,definitions:raw.definitions.concat(def('B'))}),/not assessed/);
 assert.match(out([row('A',72),null]),/unassessed/);
+assert.match(out([{...row('B',72),unrecognized:'future'}]),/unassessed/);
+assert(!valid({...row('B',72),unrecognized:'future'}));
 assert.match(out([row('A',72)],null),/not assessed/);
 assert.match(out([row('B',72)],{...raw,pieces:raw.pieces.map(p=>p.definitionId==='B'?{...p,status:'consumed'}:p)}),/cannot fit/);
 for(const x of [row('',72),row('A',0),row('A',72,0),row('A',0.0001),row('A',NaN),row('A',72,1.5),row('A','72'),row('A',1,Infinity)])assert(!valid(x));

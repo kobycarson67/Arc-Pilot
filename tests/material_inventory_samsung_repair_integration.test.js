@@ -9,7 +9,7 @@ assert(html.includes('Family')&&html.includes('Exact material / size')&&html.inc
 assert(!html.includes('Source ${escapePhotoText(piece.id)}')&&!html.includes('Piece ${escapePhotoText(piece.id)}'),'ordinary source labels must not expose internal piece IDs');
 assert(html.includes('materialLengthFields("useLength"')&&html.includes('materialLengthFields("receiveLength"')&&html.includes('materialLengthFields("adjustLength"'));
 assert(html.includes('["materials", "Materials"]')&&html.includes('ArcMaterialInventory.studentHistory'));
-assert(html.includes('checkpointName:checkpoint?checkpoint.name')&&html.includes('sectionName:sec?sec.name'));
+assert(html.includes('checkpointName:context.checkpointName')&&html.includes('sectionName:context.sectionName')&&html.includes('readMaterialUseContext(studentId,projectId)'));
 assert(html.includes('Leave the simulation before exporting a Live Classroom backup.'));
 assert(html.includes('Leave the simulation before importing a Live Classroom backup.'));
 console.log('PASS Material Inventory Samsung modal, navigation, hierarchy, history, context, backup, and offline contracts');

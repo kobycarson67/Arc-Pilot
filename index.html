@@ -4728,13 +4728,32 @@ function showProjectCheckpointDetails(projectId, targetCheckpointId = "") {
     let target = overlay.querySelector('[data-target-checkpoint="true"]'); if (target && target.scrollIntoView) target.scrollIntoView({ block: "nearest" });
 }
 function closeProjectCheckpointDetails() { let overlay = document.getElementById("projectCheckpointDetailsOverlay"); if (overlay) overlay.remove(); }
+function assignedProjectMaterialDetailsHtml(definition) {
+    const materials=definition.materials||[],links=definition.futureLinks||{},hasCuts=Object.prototype.hasOwnProperty.call(links,'physicalLinearCutRequirements'),cuts=links.physicalLinearCutRequirements,sections=[];
+    if(materials.length)sections.push(`<div class="card"><h3>Materials</h3><ul>${materials.map(x=>{
+        const detail=[x.quantity?`Quantity: ${escapePhotoText(x.quantity)}`:'',x.unit?`Unit: ${escapePhotoText(x.unit)}`:'',x.dimensions?`Size: ${escapePhotoText(x.dimensions)}`:''].filter(Boolean);
+        return `<li><b>${escapePhotoText(x.name)}</b>${detail.length?`<br>${detail.join(' &bull; ')}`:''}${x.notes?`<br>Note: ${escapePhotoText(x.notes)}`:''}</li>`;
+    }).join('')}</ul></div>`);
+    if(hasCuts&&(!Array.isArray(cuts)||cuts.length)){
+        const formatInches=value=>{
+            const mil=Math.round(value*1000),whole=Math.floor(mil/1000),fraction={125:'\u215b',250:'\u00bc',375:'\u215c',500:'\u00bd',625:'\u215d',750:'\u00be',875:'\u215e'}[mil%1000];
+            return fraction?(whole?String(whole):'')+fraction:String(value);
+        };
+        const rows=Array.isArray(cuts)?cuts.map(row=>projectLinearCutValid(row)
+            ?`<li><b>${row.cutsPerProject} ${row.cutsPerProject===1?'piece':'pieces'} &bull; ${formatInches(row.lengthInches)} in. each</b><br><span class="small">Material reference: ${escapePhotoText(row.materialDefinitionId)}. Material name was not saved with this cut requirement; confirm with your instructor.</span></li>`
+            :'<li>Some cut details could not be read from the saved requirement. Ask your instructor.</li>').join('')
+            :'<li>Saved cut requirements could not be read. Ask your instructor.</li>';
+        sections.push(`<div class="card"><h3>Cut list</h3><p class="small">Recorded cuts for one project. These are not a count of material in stock.</p><ul>${rows}</ul></div>`);
+    }
+    return sections.join('');
+}
 function showAssignedProjectInfo(studentId, assignmentId) {
     let student = allStudents().find(s => s.id === studentId), assignment = student && (student.projects || []).find(p => p.id === assignmentId || p.assignmentId === assignmentId); if (!student || !assignment) return;
     let protectedVersion=batchAAuthorityActive()&&!simulationScenarioAuthorityActive()&&assignment._authority&&assignment._authority.version,definition=protectedVersion?ArcProjectBank.normalizeDefinition(Object.assign({},protectedVersion.content||{},{title:protectedVersion.titleSnapshot})):assignment.templateId?projectDefinition(assignment.templateId):null, incomplete=protectedIncompleteProject(assignment), title = assignment.name || assignment.projectTitleSnapshot || (definition && definition.title) || "Assigned Project", rows = [];
     if (definition) {
         if (definition.studentDescription) rows.push(`<div class="card"><h3>Project Description</h3><p>${escapePhotoText(definition.studentDescription)}</p></div>`);
         if (definition.studentInstructions) rows.push(`<div class="card"><h3>Instructions</h3><p>${escapePhotoText(definition.studentInstructions)}</p></div>`);
-        if (definition.materials.length) rows.push(`<div class="card"><h3>Materials</h3><ul>${definition.materials.map(x => `<li>${escapePhotoText(x.name)}${x.quantity ? " — " + escapePhotoText(x.quantity) : ""}${x.notes ? " — " + escapePhotoText(x.notes) : ""}</li>`).join("")}</ul></div>`);
+        rows.push(assignedProjectMaterialDetailsHtml(definition));
         if (definition.equipmentRequirements.length || definition.processRequirements.length) rows.push(`<div class="card"><h3>Equipment & Processes</h3>${definition.equipmentRequirements.length ? `<p><b>Equipment:</b> ${definition.equipmentRequirements.map(escapePhotoText).join(", ")}</p>` : ""}${definition.processRequirements.length ? `<p><b>Processes:</b> ${definition.processRequirements.map(escapePhotoText).join(", ")}</p>` : ""}</div>`);
         if (definition.linkedStandards.length || definition.linkedCompetencies.length) rows.push(`<div class="card"><h3>Authoritative Links</h3>${definition.linkedStandards.length ? `<p><b>Standards:</b> ${definition.linkedStandards.map(escapePhotoText).join(", ")}</p>` : ""}${definition.linkedCompetencies.length ? `<p><b>Competencies:</b> ${definition.linkedCompetencies.map(escapePhotoText).join(", ")}</p>` : ""}</div>`);
     } else rows.push(`<div class="card"><h3>Independent / Historical Assignment</h3><p>This assignment has no current Project Bank definition. ARC is showing the authoritative information stored with the student assignment and has not fabricated a Bank record.</p></div>`);

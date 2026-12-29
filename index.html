@@ -4670,7 +4670,7 @@ function renderProjectCheckpointCards(student) {
         return student.projects.map((p, i) => projectRow(p, i)).join("");
     try {
         let cards = window.ArcProjectTabAdapter.cards(student);
-        return cards.map((card, i) => { let project = student.projects[i]; if(protectedIncompleteProject(project))return incompleteProjectCard(student,project); return `<div tabindex="-1" data-student-project-id="${escapePhotoText(card.id)}">${window.ArcProjectCheckpointCard.render(card)}<div class="card"><div class="row"><div><b>Current stage:</b> ${escapePhotoText(project.currentStageName || "Assigned")}<br><b>Current need:</b> ${escapePhotoText(project.currentNeed || "Ready to Work")}</div><div><button class="btn" onclick="showAssignedProjectInfo('${student.id}','${project.id}')">Project Info</button> ${!["completed","archived"].includes(project.status)?`<button class="btn" onclick="showMaterialUse('','${student.id}','${project.id}',this)">Record Material Use/Waste</button>`:""} ${project.isPrimary ? `<span class="pill good">Primary / Current</span>` : `<button class="btn" onclick="setStudentPrimaryProject('${student.id}','${project.id}')">Make Primary</button>`} <button class="btn primary" onclick="showProjectOperations('${student.id}','${project.id}')">Update Stage / Need</button></div></div><p class="small">Operational state only—not an automatic grade, proficiency rating, or negative judgment.</p></div><div class="arc-project-grading"><div class="small"><b>Rubric & project grade</b> — checkpoint progress does not change the grade automatically.</div>${projectRow(student.projects[i], i)}</div></div>`; }).join("");
+        return cards.map((card, i) => { let project = student.projects[i]; if(protectedIncompleteProject(project))return incompleteProjectCard(student,project); let op=ArcProjectBank.operationalState(project); return `<div tabindex="-1" data-student-project-id="${escapePhotoText(card.id)}">${window.ArcProjectCheckpointCard.render(card)}<div class="card"><div class="row"><div><b>Current stage:</b> ${escapePhotoText(op.stageName || "Assigned")}<br><b>Current need:</b> ${escapePhotoText(op.need || "Ready to Work")}</div><div><button class="btn" onclick="showAssignedProjectInfo('${student.id}','${project.id}')">Project Info</button> ${!["completed","archived"].includes(project.status)?`<button class="btn" onclick="showMaterialUse('','${student.id}','${project.id}',this)">Record Material Use/Waste</button>`:""} ${project.isPrimary ? `<span class="pill good">Primary / Current</span>` : `<button class="btn" onclick="setStudentPrimaryProject('${student.id}','${project.id}')">Make Primary</button>`} <button class="btn primary" onclick="showProjectOperations('${student.id}','${project.id}')">Update Stage / Need</button></div></div><p class="small">Operational state only—not an automatic grade, proficiency rating, or negative judgment.</p></div><div class="arc-project-grading"><div class="small"><b>Rubric & project grade</b> — checkpoint progress does not change the grade automatically.</div>${projectRow(student.projects[i], i)}</div></div>`; }).join("");
     }
     catch (err) {
         console.warn("ARC checkpoint card fallback", err);
@@ -4726,6 +4726,21 @@ function checkpointHost(studentId) {
         save: save
     };
 }
+async function applyProtectedCheckpointCardAction(button,ref,action){
+    if(!button||button.disabled||!button.isConnected||!ref||typeof ref!=='object')return;
+    const modal=document.getElementById('modal'),editor=current,section=activeSection(),day=dateKey(),view=navCurrentView,navRevision=navMark.revision||0,project=editor&&(editor.projects||[]).find(p=>p.id===ref.projectId),shown=project&&project.nativeCheckpointView&&project.nativeCheckpointView.ref;
+    if(!ref||!shown||JSON.stringify(ref)!==JSON.stringify(shown)||!editor||editor.id!==ref.studentId||!section||section.id!==ref.sectionId||day!==ref.schoolDate||!modal||!modal.classList.contains('show')||tab!=='projects')return showArcFeedback('Checkpoint context changed','Reopen the correct Project before updating it. No changes were saved.');
+    const eventType={start:'Started',ready:'Ready for Review',verify:'Verified',needs_work:'Needs More Work'}[action];if(!eventType)return;
+    const card=button.closest('[data-student-project-id]'),controls=card?[...card.querySelectorAll('[data-arc-native-checkpoint-ref]')]:[button];if(controls.some(x=>x.disabled))return;controls.forEach(x=>x.disabled=true);
+    const sameView=()=>current===editor&&tab==='projects'&&navCurrentView===view&&(navMark.revision||0)===navRevision&&dateKey()===day&&(activeSection()||{}).id===section.id&&document.getElementById('modal')===modal&&modal.classList.contains('show');let committed=false;
+    try{
+        await projectTechnicalAuthorityAdapter.runV8('project-checkpoint',{studentId:ref.studentId,sectionId:ref.sectionId,schoolDate:ref.schoolDate,projectId:ref.projectId,studentActivityId:ref.studentActivityId,expectedProjectRevision:ref.projectRevision,buildId:ref.buildId,checkpointCode:ref.checkpointId,eventType,occurredAt:new Date().toISOString(),actor:'Instructor',expectedCheckpointContext:ref});committed=true;
+        await refreshBatchAProjection();
+        if(sameView()){const fresh=allStudents().find(x=>x.id===editor.id);if(fresh)refreshProjectContextView(fresh);}
+        showArcFeedback('Checkpoint saved','Saved '+eventType+' for the selected Project.');
+    }catch(error){showArcFeedback(committed?'Checkpoint saved':'Checkpoint update not confirmed',committed?'Display refresh did not finish. Reopen the current Project to review; do not repeat the update.':(error.message||'Reopen the Project to review the saved checkpoint.'));}
+    finally{if(!committed)controls.forEach(x=>x.disabled=false);}
+}
 function applyProjectCheckpointAction(projectId, action, checkpointId) {
     if (!current || !window.ArcProjectCheckpointHostBridge)
         return alert("Checkpoint tracking is not available yet.");
@@ -4768,7 +4783,7 @@ function showProjectCheckpointDetails(projectId, targetCheckpointId = "") {
     overlay.id = "projectCheckpointDetailsOverlay";
     overlay.className = "modal show";
     overlay.setAttribute("data-student-project-id", projectId);
-    overlay.innerHTML = `<div class="modalbox" style="width:min(760px,100%)" onclick="event.stopPropagation()"><button class="btn close" onclick="closeProjectCheckpointDetails()">Close</button><h2>${window.ArcProjectCheckpointCard.escape(card.title)} — Checkpoints</h2><p class="small">Checkpoint evidence is progress documentation and does not automatically calculate the project grade.</p>${rows}<div style="margin-top:14px">${!card.complete?`<button class="btn" onclick="showMaterialUse('','${current.id}','${projectId}',this)">Record Material Use/Waste</button> `:""}<button class="btn" onclick="undoLastProjectCheckpoint();closeProjectCheckpointDetails()">Undo Last Checkpoint Update</button></div></div>`;
+    overlay.innerHTML = `<div class="modalbox" style="width:min(760px,100%)" onclick="event.stopPropagation()"><button class="btn close" onclick="closeProjectCheckpointDetails()">Close</button><h2>${window.ArcProjectCheckpointCard.escape(card.title)} — Checkpoints</h2><p class="small">Checkpoint evidence is progress documentation and does not automatically calculate the project grade.</p>${rows}<div style="margin-top:14px">${!card.complete?`<button class="btn" onclick="showMaterialUse('','${current.id}','${projectId}',this)">Record Material Use/Waste</button> `:""}${card.native?'<span class="small">Protected checkpoint history; use the Project card to update the current checkpoint.</span>':'<button class="btn" onclick="undoLastProjectCheckpoint();closeProjectCheckpointDetails()">Undo Last Checkpoint Update</button>'}</div></div>`;
     overlay.onclick = e => { if (e.target === overlay) closeProjectCheckpointDetails(); };
     document.body.appendChild(overlay);
     let target = overlay.querySelector('[data-target-checkpoint="true"]'); if (target && target.scrollIntoView) target.scrollIntoView({ block: "nearest" });
@@ -6120,6 +6135,10 @@ document.addEventListener("click", function (event) {
     let action = event.target.closest ? event.target.closest("[data-arc-project-action]") : null;
     if (action) {
         event.preventDefault();
+        if(batchAAuthorityActive()&&!simulationScenarioAuthorityActive()){
+            const raw=action.getAttribute('data-arc-native-checkpoint-ref');if(!raw){showArcFeedback('Checkpoint update unavailable','Reopen the exact protected Project. No changes were saved.');return;}
+            try{applyProtectedCheckpointCardAction(action,JSON.parse(raw),action.getAttribute('data-arc-project-action'));}catch(error){showArcFeedback('Checkpoint context unavailable','Reopen the exact Project. No changes were saved.');}return;
+        }
         applyProjectCheckpointAction(action.getAttribute("data-arc-project-id"), action.getAttribute("data-arc-project-action"), action.getAttribute("data-arc-checkpoint-id"));
         return;
     }

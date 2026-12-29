@@ -3643,11 +3643,11 @@ function openKnownStudentProject(studentId, assignmentId, checkpointId = "", sta
 }
 function nativeProjectOperationsRef(student,project) {
     const sec=activeSection(),day=dateKey();
-    if(!batchAAuthorityActive()||!student||!project||!sec||protectedIncompleteProject(project)||!project.nativeCheckpointView?.available)return null;
+    if(!batchAAuthorityActive()||!student||!project||!sec||protectedIncompleteProject(project)||(!project.nativeCheckpointView||!project.nativeCheckpointView.available))return null;
     const member=sectionStudents(sec.id).find(s=>s.id===student.id),selected=member&&(member.projects||[]).find(p=>p.id===project.id);
     if(!selected||!ArcProjectBank.primaryCurrentWork(Object.assign({},member,{projects:[selected]})))return null;
     const a=selected._authority,p=a&&a.project,sa=a&&a.studentActivity;
-    if(!p||!sa||!Number.isSafeInteger(p.revision)||p.revision!==project._authority?.project?.revision)return null;
+    if(!p||!sa||!Number.isSafeInteger(p.revision)||(!project._authority||!project._authority.project||p.revision!==project._authority.project.revision))return null;
     return {studentId:student.id,sectionId:sec.id,schoolDate:day,projectId:p.projectId,studentActivityId:sa.studentActivityId,expectedProjectRevision:p.revision};
 }
 function showProtectedProjectOperations(student,project) {
@@ -3662,7 +3662,7 @@ async function saveProtectedProjectManualNeed(button) {
     const o=document.getElementById('projectOperationsOverlay'),ref=o&&o.nativeNeedRef,editor=current,modal=document.getElementById('modal'),view=navCurrentView,navRevision=navMark.revision||0;
     if(!button||button.disabled||!o||!ref||!o.contains(button)||o.nativeNeedSaving)return;
     const project=editor&&(editor.projects||[]).find(p=>p.id===ref.projectId),fresh=nativeProjectOperationsRef(editor,project),need=button.dataset.nativeProjectNeed;
-    if(!fresh||JSON.stringify(fresh)!==JSON.stringify(ref)||!modal?.classList.contains('show')||tab!=='projects'||!ArcProjectBank.NEEDS.includes(need))return showArcFeedback('Project context changed','Reopen the correct Project. No changes were saved.');
+    if(!fresh||JSON.stringify(fresh)!==JSON.stringify(ref)||(!modal||!modal.classList.contains('show'))||tab!=='projects'||!ArcProjectBank.NEEDS.includes(need))return showArcFeedback('Project context changed','Reopen the correct Project. No changes were saved.');
     const controls=[...o.querySelectorAll('[data-native-project-need]')],disabled=controls.map(b=>b.disabled);o.nativeNeedSaving=true;controls.forEach(b=>b.disabled=true);
     const sameView=()=>current===editor&&tab==='projects'&&navCurrentView===view&&(navMark.revision||0)===navRevision&&dateKey()===ref.schoolDate&&(activeSection()||{}).id===ref.sectionId&&document.getElementById('modal')===modal&&modal.classList.contains('show')&&document.getElementById('projectOperationsOverlay')===o;
     let committed=false;

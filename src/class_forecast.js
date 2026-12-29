@@ -77,6 +77,22 @@
     return Object.assign({project:project,activity:review,projectNeed:project?need:null,need:review&&need==='Ready to Work'?review.label:need==='Ready to Work'&&incomplete?'Review incomplete assignment':need,actionable:need!=='Ready to Work'||!!review||!!incomplete},incomplete?{incomplete:incomplete}:{});
   }
   function nextUniversalCheckpoint(project){
+    // Protected Projects already carry the verified native owner fold. Never fall back
+    // to legacy stage/checkpoint arrays when that authoritative view is unavailable.
+    var native=project&&project.nativeCheckpointView;
+    if(native){
+      if(!native.available)return {kind:'checkpoint_status_unavailable',label:'Review checkpoint status',detail:'Saved checkpoint progress could not be verified.'};
+      var rows=arr(native.rows).filter(function(row){return row.enabled!==false;});
+      if(!rows.length)return {kind:'no_defined_checkpoints',label:'No defined checkpoints',detail:'No checkpoint is defined for this saved Project.'};
+      if(!native.currentId)return rows.every(function(row){return row.status==='verified';})?{kind:'next_project',label:'Next Project Requirement',detail:'Current project checkpoints are complete.'}:{kind:'checkpoint_status_unavailable',label:'Review checkpoint status',detail:'Saved checkpoint progress could not be verified.'};
+      var current=rows.find(function(row){return row.id===native.currentId;});
+      if(!current||current.status==='verified')return {kind:'checkpoint_status_unavailable',label:'Review checkpoint status',detail:'Saved checkpoint progress could not be verified.'};
+      // After the current checkpoint is verified, the owner prioritizes pending
+      // instructor reviews, then the first remaining unverified checkpoint.
+      var pending=rows.filter(function(row){return row.id!==current.id&&row.status!=='verified';});
+      var next=pending.find(function(row){return row.status==='ready_for_review';})||pending[0];
+      return next?{kind:'instructor_check',label:'Instructor Check',detail:next.name,checkpointId:next.id}:{kind:'project_completion',label:'Project Completion',detail:'Complete the final defined checkpoint.'};
+    }
     if(!ProjectCheckpoints.hasCheckpointData(project))return null;
     var view=ProjectCheckpoints.viewForProject(project),active=view.checkpoints.filter(function(checkpoint){return checkpoint.enabled!==false;}),currentIndex=active.findIndex(function(checkpoint){return checkpoint.status!=='verified';});
     if(currentIndex<0)return {kind:'next_project',label:'Next Project Requirement',detail:'Current project checkpoints are complete.'};

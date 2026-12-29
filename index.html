@@ -3530,6 +3530,14 @@ function closeResolveBoothIssue() { let o = document.getElementById("boothResolv
 function saveResolvedBoothIssue(issueId) { let i = state.boothIssues.find(x => x.id === issueId); if (!i || i.resolvedAt) return; i.resolvedAt = new Date().toISOString(); i.resolutionNote = ((document.getElementById("boothResolutionNote") || {}).value || "").trim(); save(); closeResolveBoothIssue(); showBoothManager(); }
 
 function primaryStudentProject(student) { return ArcProjectBank.primary(((student && student.projects) || []).filter(p=>!protectedIncompleteProject(p))); }
+function primaryMaterialProjectForSelectedClass(student) {
+    if (!batchAAuthorityActive()) return primaryStudentProject(student);
+    const sec=activeSection();
+    if (!sec||!student) return null;
+    const member=sectionStudents(sec.id).find(row=>row.id===student.id);
+    const project=member&&ArcProjectBank.primaryCurrentWork(member);
+    return project&&!protectedIncompleteProject(project)?project:null;
+}
 function fastRosterProjectHtml(student) { let project = ArcProjectBank.primaryCurrentWork(student),incomplete=ArcProjectBank.incompleteCurrentWork(student,activeSection(),dateKey())[0]; if(!project&&incomplete)return '<span class="small">Saved assignment needs review</span>'; if(!project&&student._arcCurrentWorkScope&&ArcClassForecast.liveAssignedActivityFor(student,{id:student._arcCurrentWorkScope.sectionId},student._arcCurrentWorkScope.day))return '<span class="small">No current project • Activity assigned</span>'; if (!project)
     return `<button class="btn roster-project-button" onclick="openStudentProjectAssigner('${student.id}')"><span class="roster-project-title">Assign Project</span><span class="roster-stage">No current project</span></button>`;
     return `<button class="btn roster-project-button" onclick="openKnownStudentProject('${student.id}','${project.id}','','','${(student._arcCurrentWorkScope||{}).sectionId||''}','${(student._arcCurrentWorkScope||{}).day||''}')"><span class="roster-project-title">${escapePhotoText(project.name || project.projectTitleSnapshot || "Project")}</span><span class="roster-stage">${escapePhotoText(project.currentStageName || "Assigned")}</span></button>`; }
@@ -4539,7 +4547,7 @@ function renderModal() {
     }
     if (tab === "projects") {
         let checkpointCards = renderProjectCheckpointCards(s);
-        let materialProject = primaryStudentProject(s);
+        let materialProject = primaryMaterialProjectForSelectedClass(s);
         html += `<div class="card"><div class="row"><h3>Fabrication & Projects</h3><div>${materialProject&&(!materialProject.nativeCheckpointView||materialProject.nativeCheckpointView.available) ? `<button class="btn" onclick="showMaterialUse('','${s.id}','${materialProject.id}',this)">+ Record Material Use/Waste (Primary Project)</button> ` : ""}<button class="btn primary" onclick="showProjectAssigner()">+ Assign Project</button></div></div>
    <p class="small">Project checkpoints track fabrication progress separately from rubric grading. Existing project grading remains available and unchanged.</p>
    ${s.projects.length ? checkpointCards : "<p class='small'>No projects assigned yet.</p>"}</div>`;

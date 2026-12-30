@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync('index.html','utf8'),cut=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)+a.length));
+let now=new Date(2027,0,4,13,30),plan={dayType:'school',scheduleId:'regular',instructionMode:'regular'};
+const regular={times:{6:{start:'13:29',end:'14:20'},7:{start:'14:23',end:'15:15'}}},friday={times:{6:{start:'11:23',end:'11:59'},7:{start:'12:53',end:'13:30'}}};
+const c={state:{planningPeriod:6,periodTimes:regular.times},Date,dayPlan:()=>plan,bellSchedule:id=>({regular,friday}[id]),currentScheduleContext:()=>({kind:plan.dayType==='pd'?'off':'planning',period:6}),ordinal:()=> 'th'};
+vm.createContext(c);vm.runInContext(cut('function formatClock(','function bellSchedule(')+cut('function periodTimeLabelFor(','function currentScheduleContext(')+cut('function notificationDueLabel(','function addNotification('),c);
+const n={timingType:'planning'},p={timingType:'period',period:7},norm=s=>s.replace(/[–—]/g,'-');
+assert.match(norm(c.notificationDueLabel(n,now)),/1:29 PM-2:20 PM/);
+plan={dayType:'school',scheduleId:'friday',instructionMode:'open_shop'};now=new Date(2027,0,8,11,30);
+assert.match(norm(c.notificationDueLabel(n,now)),/11:23 AM-11:59 AM/);assert.equal(c.notificationGroup(n,now),'Now / Current Class');assert.match(norm(c.notificationDueLabel(p,now)),/12:53 PM-1:30 PM/);
+plan={dayType:'pd',scheduleId:null,instructionMode:'none'};assert.match(c.notificationDueLabel(n,now),/No instructional Bell/);assert.match(c.notificationDueLabel(p,now),/No instructional Bell/);assert.equal(c.notificationGroup(n,now),'Planning Period');
+assert.ok(src.includes('list.filter(n => notificationGroup(n,now) === g)')&&src.includes('arr.map(n => notificationCard(n,now))'));
+console.log('PASS notification labels use resolved regular, Friday, PD bell schedule; drawer single clock');

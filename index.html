@@ -2750,6 +2750,11 @@ async function restoreAuthoritativeImportRollback() {
         renderMainMenu();
     } catch (err) { alert("Rollback could not be restored: " + err.message); }
 }
+function authoritativeBackupImportSummary(pkg) {
+    const S = ArcV8Storage.STORES, manifest = pkg.manifest, native = pkg.v8Package, definitions = native.stores[S.activityDefinitions], exported = new Date(manifest.exportedAt);
+    const when = manifest.exportedAt && Number.isFinite(exported.getTime()) ? exported.toLocaleString() : "Not recorded";
+    return "Import this complete classroom backup?\n\nExported: " + when + "\nStudent records (all): " + native.stores[S.students].length + "\nProject definitions (all): " + definitions.filter(d => d.type === "Project").length + "\nTechnical Assignment / Test definitions (all): " + definitions.filter(d => d.type === "Technical Assignment" || d.type === "Test").length + "\nV8 classroom records: " + native.manifest.totalRecordCount + " across " + native.manifest.storeInventory.length + " stores\nClassroom schema: V" + manifest.schemaVersion + " (IndexedDB " + manifest.indexedDbVersion + ") + V7 compatibility records\nLegacy photo image files are separate.\n\nBefore replacement, ARC will download a complete classroom safety backup and keep a browser rollback snapshot for this session.";
+}
 function importBackupFile(input) {
     if (simulationActive()) { alert("Leave the simulation before importing a Live Classroom backup."); input.value = ""; return; }
     let file = input.files && input.files[0];
@@ -2760,8 +2765,16 @@ function importBackupFile(input) {
         var _a, _b, _c, _d, _e, _f, _g, _h, _j;
         try {
             let payload = JSON.parse(reader.result), preview;
-            if (academicAuthorityMode === "V8_AUTHORITATIVE") { let checked = await academicAuthorityRuntime.transitionalRecovery.verifyPackage(payload); preview = migrateStateData(JSON.parse(checked.package.v7StateBytes), CURRENT_SCHEMA_VERSION); }
-            else preview = prepareImportedState(payload);
+            if (academicAuthorityMode === "V8_AUTHORITATIVE") {
+                const checked = await academicAuthorityRuntime.transitionalRecovery.verifyPackage(payload);
+                migrateStateData(JSON.parse(checked.package.v7StateBytes), CURRENT_SCHEMA_VERSION);
+                if (!confirm(authoritativeBackupImportSummary(checked.package))) return;
+                await commitImportedState(checked.package);
+                alert("Complete classroom backup imported successfully.");
+                renderMainMenu();
+                return;
+            }
+            preview = prepareImportedState(payload);
             let students = [...(((_a = preview.classes) === null || _a === void 0 ? void 0 : _a.wt) || []), ...(((_b = preview.classes) === null || _b === void 0 ? void 0 : _b.awt) || [])].length;
             let projects = (((_c = preview.projectLibrary) === null || _c === void 0 ? void 0 : _c.wt) || []).length + (((_d = preview.projectLibrary) === null || _d === void 0 ? void 0 : _d.awt) || []).length;
             let tech = (((_e = preview.technicalLibrary) === null || _e === void 0 ? void 0 : _e.wt) || []).length + (((_f = preview.technicalLibrary) === null || _f === void 0 ? void 0 : _f.awt) || []).length;

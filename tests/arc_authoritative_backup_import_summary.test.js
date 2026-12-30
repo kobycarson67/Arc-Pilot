@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),Storage=require('../src/arc_v8_storage');
+const src=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8'),start=src.indexOf('function authoritativeBackupImportSummary('),end=src.indexOf('function importBackupFile(',start);
+assert(start>=0&&end>start);
+const context={ArcV8Storage:Storage};vm.createContext(context);vm.runInContext(src.slice(start,end),context);
+const S=Storage.STORES,manifest={exportedAt:'2027-01-04T16:00:00.000Z',schemaVersion:8,indexedDbVersion:14},pkg={manifest,v7StateBytes:JSON.stringify({classes:{wt:[],awt:[]},projectLibrary:{wt:[1,2,3]}}),v8Package:{manifest:{totalRecordCount:1058,storeInventory:Object.values(S)},stores:{[S.students]:[{studentId:'one'},{studentId:'two',lifecycle:'archived'}],[S.activityDefinitions]:[{type:'Project'},{type:'Project'},{type:'Technical Assignment'},{type:'Test'},{type:'Skill Challenge'}]}}};
+const original=JSON.stringify(pkg),text=context.authoritativeBackupImportSummary(pkg);
+for(const expected of ['Exported: '+new Date(manifest.exportedAt).toLocaleString(),'Student records (all): 2','Project definitions (all): 2','Technical Assignment / Test definitions (all): 2','V8 classroom records: 1058 across 74 stores','Classroom schema: V8 (IndexedDB 14) + V7 compatibility records','Legacy photo image files are separate.','safety backup','rollback snapshot for this session'])assert(text.includes(expected),expected);
+assert(!text.includes('Migration: schema'));assert.equal(JSON.stringify(pkg),original);
+pkg.manifest.exportedAt='';assert(context.authoritativeBackupImportSummary(pkg).includes('Exported: Not recorded'));
+const importBody=src.slice(end,src.indexOf('function backupSummary()',end));
+assert(importBody.includes('verifyPackage(payload)')&&importBody.includes('confirm(authoritativeBackupImportSummary(checked.package))')&&importBody.includes('commitImportedState(checked.package)')&&importBody.includes('preview = prepareImportedState(payload)'));
+console.log('PASS verified native preview uses stored counts, source timestamp and two-authority schema; legacy lane preserved');

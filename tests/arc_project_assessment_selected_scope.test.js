@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
+const begin=src.indexOf('function protectedProjectAssessmentScope('),end=src.indexOf('function openProject(',begin);
+assert.ok(begin>=0&&end>begin);
+let selected={id:'wt'},active=true,scope={enrollmentId:'wt-enroll'},day='2027-01-04';
+const context={activeSection:()=>selected,batchAAuthorityActive:()=>active,dateKey:()=>day,academicConsumerProjection(d){assert.equal(d,day);return{scopeForStudent(s,sec){assert.equal(s,'student');assert.equal(sec,selected.id);return scope;}}}};
+vm.createContext(context);vm.runInContext(src.slice(begin,end),context);
+const own={studentId:'student',enrollmentId:'wt-enroll'},foreign={studentId:'student',enrollmentId:'awt-enroll'};
+const f=p=>context.protectedProjectAssessmentScope('student',p);
+assert.equal(f(own),true);assert.equal(f(foreign),false);assert.equal(f({...own,studentId:'peer'}),false);
+scope=null;assert.equal(f(own),false);scope={enrollmentId:'awt-enroll'};selected={id:'awt'};assert.equal(f(own),false);assert.equal(f(foreign),true);
+selected=null;assert.equal(f(foreign),false);selected={id:'awt'};active=false;assert.equal(f(foreign),false);
+assert.ok(src.includes('protectedRubricHtml(p,noteProject,assessmentScope)'));
+assert.ok(src.includes('else if(assessmentScope&&noteProject&&noteProject.workflowState==="Finalized")'));
+assert.ok(src.includes('assessmentScope&&noteProject.lifecycle'));
+console.log('11 Project assessment selected enrollment scope checks passed');

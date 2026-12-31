@@ -611,8 +611,10 @@ async function refreshAuthoritativeAcademicRuntime(context = {}) {
     await academicAuthorityRuntime.projectionCache.reload({ day, selectedSectionId });
     const projection = academicAuthorityRuntime.projectionCache.get({ day, selectedSectionId }), schedule = await academicAuthorityRuntime.scheduleAdmin.summary();
     const compatibility = ArcAcademicAuthorityActivation.createCompatibilityState({ projection, schedule, day, identityBindings: academicAuthorityRuntime.identityBindings, baseline: { activeSectionId: selectedSectionId, course: state.course } });
+    const calendarPresentation = await loadCalendarPresentationContext(schedule, academicAuthorityRuntime.storage, bindingState.identityBindings);
     state = Object.assign({}, state, compatibility);
     academicAuthorityRuntime.compatibilityState = compatibility;
+    academicAuthorityRuntime.calendarPresentation = calendarPresentation;
     return { projection, schedule, compatibility };
 }
 function rerenderAuthoritativeMutation(render) { if(typeof markAutomaticOneDriveChange==='function')markAutomaticOneDriveChange('authoritative-v8-change');if (render) return render();if (typeof navRender === "function" && navCurrentView) navRender(navCurrentView); else renderMainMenu(); }
@@ -768,7 +770,8 @@ async function bootstrapAcademicAuthorityRuntime() {
     const resolveAcademicProductContext = async (action, payload) => { let p = activationOwner.projectionCache.get({ day: dateKey(), selectedSectionId: payload.newSectionId || payload.sectionId || (payload.sectionIds || [])[0] }), context = payload.studentId && p.contextForStudent(payload.studentId), assignmentContext=context&&payload.sectionId&&(context.currentAssignmentContexts||[]).find(x=>x.section&&x.section.sectionId===payload.sectionId), enrollment=assignmentContext&&assignmentContext.enrollment||context&&context.currentEnrollment, assignment=assignmentContext&&assignmentContext.scheduleAssignment||context&&context.currentScheduleAssignment; if (["create-student-placement","create-student-placements","reenroll-many"].includes(action)) return { effectiveFrom: dateKey() }; if (action === "edit-student" || action === "archive-student" || action === "restore-student") { if (!context) throw new Error("Student identity is outside authoritative v8 scope."); return { expectedRevision: context.student.revision }; } if (action === "move-or-reenroll" && context && !enrollment && !assignment) return { studentId:context.studentId,sectionId:payload.newSectionId,effectiveFrom:dateKey(),reason:"instructor_reenrollment",source:"normal_arc" }; if (!context || !enrollment || !assignment) throw new Error("Student has no authoritative current Enrollment and Schedule Assignment in the requested Section."); if (action === "drop") return { enrollmentId: enrollment.enrollmentId, scheduleAssignmentId: assignment.scheduleAssignmentId, expectedEnrollmentRevision: enrollment.revision, expectedAssignmentRevision: assignment.revision, effectiveTo: dateKey() }; if (action === "move-or-reenroll" || action === "move") return { enrollmentId: enrollment.enrollmentId, currentAssignmentId: assignment.scheduleAssignmentId, expectedRevision: assignment.revision, effectiveFrom: dateKey(), newSectionId: payload.newSectionId }; return {}; };
     const transitionalRecovery = ArcAcademicAuthorityActivation.createTransitionalRecoveryAuthority({ backup, markerStore, legacyStore: persistentStorage, bindingAuthority });
     const databaseIdentity = Object.freeze({ databaseName: owner.constants.databaseName, schemaVersion: connection.metadata.schemaVersion, indexedDbVersion: owner.constants.indexedDbVersion, storeCount: connection.storeNames.length });
-    installAuthoritativeAcademicRuntime({ activationOwner, activationGate: authority.activationGate, projectionCache: activationOwner.projectionCache, storage, academic, scheduleAdmin, semesterTransitionCoordinator, academicStructureCoordinator, bindingAuthority, transitionalRecovery, resolveScheduleProductContext, resolveAcademicProductContext, compatibilityState, identityBindings: bindingState.identityBindings, databaseIdentity });
+    const calendarPresentation = await loadCalendarPresentationContext(schedule, storage, bindingState.identityBindings);
+    installAuthoritativeAcademicRuntime({ activationOwner, activationGate: authority.activationGate, projectionCache: activationOwner.projectionCache, storage, academic, scheduleAdmin, semesterTransitionCoordinator, academicStructureCoordinator, bindingAuthority, transitionalRecovery, resolveScheduleProductContext, resolveAcademicProductContext, compatibilityState, calendarPresentation, identityBindings: bindingState.identityBindings, databaseIdentity });
     return true;
 }
 function ensureScheduleModel() {
@@ -876,7 +879,7 @@ function periodTimeForResolvedDayPlan(plan, period) {
 function defaultDayPlan(d = new Date()) { let dow = d.getDay(); if (dow === 0 || dow === 6)
     return { dayType: "no_school", scheduleId: academicAuthorityMode === "V8_AUTHORITATIVE" ? null : "regular", instructionMode: "none", source: "weekend" }; let x = state.weeklyScheduleDefaults[dow]; if (!x && academicAuthorityMode === "V8_AUTHORITATIVE") return { dayType: "no_school", scheduleId: null, instructionMode: "none", source: "unconfigured" }; x = x || { scheduleId: "regular", instructionMode: "regular" }; return { dayType: "school", scheduleId: x.scheduleId, instructionMode: x.instructionMode, source: "default" }; }
 function dayPlan(d = new Date()) { ensureScheduleModel(); let base = defaultDayPlan(d), o = state.calendarOverrides[dateKey(d)]; return o ? Object.assign(Object.assign(Object.assign({}, base), o), { source: "override" }) : base; }
-function dayTypeLabel(x) { return { school: "School Day", no_school: "No School", holiday: "Holiday", pd: "PD / In-Service", other: "Special Day" }[x] || "School Day"; }
+function dayTypeLabel(x) { return { school: "School Day", no_school: "No School", holiday: "Holiday", pd: "PD / In-Service", other: "Special Day", unconfirmed: "Schedule not confirmed", unavailable: "Calendar unavailable" }[x] || "School Day"; }
 function instructionModeLabel(x) { return { regular: "Regular Instruction", open_shop: "Open Shop", special: "Special Activity", none: "No Instruction" }[x] || "Regular Instruction"; }
 function updatePeriodTime(period, field, value, scheduleId = "regular") { return routeScheduleAuthority("bell-time", { period, field, value, scheduleId }, () => { ensureScheduleModel(); bellSchedule(scheduleId).times[period][field] = value; if (scheduleId === "regular")
     state.periodTimes[period][field] = value; save(); renderScheduleSetup(); }); }
@@ -1581,7 +1584,62 @@ function applyCalendarRange(monthOffset) {
     (_a = document.getElementById("rangeOverlay")) === null || _a === void 0 ? void 0 : _a.remove();
     showCalendar(Number(monthOffset || 0), true);
 }
-function calendarDaySummary(d) { let p = dayPlan(d), events = calendarEventsForDate(dateKey(d)); return { plan: p, events }; }
+// Calendar presentation and timetable authority are deliberately separate. The
+// V8 owner resolves the selected date, while the preserved V7 school-year map
+// can supply a labeled, read-only school-day reference until its weekly Bell
+// pattern is confirmed. A reference must never become a live Bell or placement.
+function createCalendarPresentationContext(schedule, years, semesters, bindings, legacy) {
+    const rows = ['bellSchedules','scheduleModes','calendarDays','dateOverrides','sectionPlacements','planningPlacements'].flatMap(k => Array.isArray(schedule[k]) ? schedule[k] : []);
+    const structure = legacy && Number(legacy.schemaVersion) === 7 && legacy.academicStructure;
+    const sourceYear = structure && structure.schoolYear, yearIds = bindings && bindings.schoolYear || {}, semesterIds = bindings && bindings.semesters || {};
+    const validRange = x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.startDate || '') && /^\d{4}-\d{2}-\d{2}$/.test(x.endDate || '') && x.startDate <= x.endDate;
+    const year = validRange(sourceYear) && years.find(x => x.schoolYearId === yearIds[sourceYear.key] && x.lifecycle !== 'void' && x.label === sourceYear.label && validRange(x));
+    const ranges = year && Array.isArray(structure.semesters) ? structure.semesters.flatMap(source => {
+        const target = validRange(source) && semesters.find(x => x.semesterId === semesterIds[source.key] && x.schoolYearId === year.schoolYearId && x.lifecycle !== 'void' && validRange(x));
+        return target ? [{from:[year.startDate, sourceYear.startDate, source.startDate, target.startDate].sort().pop(), to:[year.endDate, sourceYear.endDate, source.endDate, target.endDate].sort()[0]}] : [];
+    }) : [];
+    const week = Object.create(null);
+    if (year && legacy.weeklyScheduleDefaults && legacy.bellSchedules) {
+        for (let dow = 0; dow < 7; dow++) {
+            const slot = legacy.weeklyScheduleDefaults[dow];
+            if (slot && typeof slot.scheduleId === 'string' && Object.prototype.hasOwnProperty.call(legacy.bellSchedules, slot.scheduleId) && ['regular','open_shop','special','none'].includes(slot.instructionMode))
+                week[dow] = 'school';
+            else if (Object.prototype.hasOwnProperty.call(legacy.weeklyScheduleDefaults, dow) && slot === null)
+                week[dow] = 'no_school';
+        }
+    }
+    return {rows, ranges, week};
+}
+async function loadCalendarPresentationContext(schedule, storage, bindings) {
+    let legacy = null;
+    try { legacy = JSON.parse(persistentStorage.getItem(STORAGE_KEY) || 'null'); } catch (_) {}
+    const [years, semesters] = await Promise.all([storage.query(ArcV8Storage.STORES.schoolYears), storage.query(ArcV8Storage.STORES.semesters)]);
+    return createCalendarPresentationContext(schedule, years, semesters, bindings, legacy);
+}
+function calendarDisplayPlan(d = new Date()) {
+    if (academicAuthorityMode !== 'V8_AUTHORITATIVE' || typeof simulationActive === 'function' && simulationActive()) return dayPlan(d);
+    const context = typeof academicAuthorityRuntime !== 'undefined' && academicAuthorityRuntime && academicAuthorityRuntime.calendarPresentation;
+    const unconfirmed = (dayType = 'unconfirmed', source = 'unconfigured') => ({dayType, scheduleId:null, instructionMode:'none', source, calendarPending:true});
+    if (!context) return unconfirmed('unavailable', 'calendar_unavailable');
+    const key = dateKey(d), resolved = ArcV8BackupRecovery.resolveScheduleReference(context.rows, key, dateKey());
+    if (!resolved.usable) return unconfirmed('unavailable', 'calendar_unavailable');
+    if (resolved.dateOverride || resolved.calendarDay || resolved.scheduleMode) {
+        return {dayType:resolved.dayType, scheduleId:resolved.bellScheduleId, instructionMode:resolved.instructionMode, source:resolved.source, bellName:resolved.bellSchedule && resolved.bellSchedule.name || null, datedCalendarAuthority:true};
+    }
+    if (context.ranges.some(range => range.from <= key && key <= range.to) && context.week[d.getDay()])
+        return unconfirmed(context.week[d.getDay()], 'saved_calendar');
+    if (d.getDay() === 0 || d.getDay() === 6) return {dayType:'no_school', scheduleId:null, instructionMode:'none', source:'weekend'};
+    return unconfirmed();
+}
+function calendarPlanDetail(plan, short = false) {
+    if (plan.source === 'saved_calendar') return '<div class="small">Saved school calendar</div><div class="small">Bell schedule not confirmed</div>';
+    if (plan.calendarPending) return '';
+    if (plan.dayType !== 'school') return '';
+    if (plan.instructionMode === 'none') return '<div class="small">No Instruction</div>';
+    const name = plan.datedCalendarAuthority ? plan.bellName || 'Bell schedule unavailable' : bellSchedule(plan.scheduleId).name;
+    return '<div class="small">' + escapePhotoText(name) + '</div>' + (short ? plan.instructionMode === 'open_shop' ? '<div class="small"><b>Open Shop</b></div>' : '' : '<div class="small">' + escapePhotoText(instructionModeLabel(plan.instructionMode)) + '</div>');
+}
+function calendarDaySummary(d) { let p = calendarDisplayPlan(d), events = calendarEventsForDate(dateKey(d)); return { plan: p, events }; }
 function showCalendar(monthOffset = 0, preserveSelection = false) {
     ensureScheduleModel();
     if (!preserveSelection)
@@ -1596,16 +1654,16 @@ function showCalendar(monthOffset = 0, preserveSelection = false) {
         cells += `<div class="card" style="min-height:100px;opacity:.25"></div>`;
     for (let day = 1; day <= days; day++) {
         let d = new Date(y, m, day), key = dateKey(d), sum = calendarDaySummary(d), p = sum.plan, isToday = key === dateKey(), selected = calendarSelection.has(key);
-        let special = p.dayType !== "school" || p.scheduleId === "late" || p.source === "override" || sum.events.length;
+        let special = p.calendarPending || p.dayType !== "school" || p.scheduleId === "late" || p.source === "override" || sum.events.length;
         let accent = selected ? "background:#dbeafe;border:3px solid #2563eb" : (special ? calendarAccent({ d, p, ev: sum.events }) : "");
-        cells += `<div class="card" style="min-height:100px;cursor:pointer;${isToday ? "outline:2px solid #2563eb;" : ""};${accent}" onclick="${calendarSelectionMonth === mk || calendarSelection.size ? 'toggleCalendarSelection' : 'editCalendarDay'}('${key}'${calendarSelectionMonth === mk || calendarSelection.size ? `, '${mk}'` : `, ${Number(monthOffset || 0)}`})"><b>${day}</b>${selected ? ` <span title="Selected">✓</span>` : ""}<div class="small">${dayTypeLabel(p.dayType)}</div>${p.dayType === "school" ? (p.instructionMode === "none" ? '<div class="small">No Instruction</div>' : `<div class="small">${bellSchedule(p.scheduleId).name}</div><div class="small">${instructionModeLabel(p.instructionMode)}</div>`) : ""}${sum.events.slice(0, 2).map(e => `<div class="small">📅 ${e.title}</div>`).join("")}</div>`;
+        cells += `<div class="card" style="min-height:100px;cursor:pointer;${isToday ? "outline:2px solid #2563eb;" : ""};${accent}" onclick="${calendarSelectionMonth === mk || calendarSelection.size ? 'toggleCalendarSelection' : 'editCalendarDay'}('${key}'${calendarSelectionMonth === mk || calendarSelection.size ? `, '${mk}'` : `, ${Number(monthOffset || 0)}`})"><b>${day}</b>${selected ? ` <span title="Selected">✓</span>` : ""}<div class="small">${dayTypeLabel(p.dayType)}</div>${calendarPlanDetail(p)}${sum.events.slice(0, 2).map(e => `<div class="small">📅 ${e.title}</div>`).join("")}</div>`;
     }
     let selectedCount = calendarSelection.size;
     let o = document.createElement("div");
     o.id = "navOverlay";
     o.className = "modal show";
     o.style.zIndex = "100";
-    o.innerHTML = `<div class="modalbox" style="width:min(1150px,100%)" onclick="event.stopPropagation()"><button class="btn close" onclick="closeNavOverlay();clearCalendarSelection()">Close</button><h2>School Calendar — ${monthName(base)}</h2><div class="row" style="gap:8px;flex-wrap:wrap"><div><button class="btn" onclick="showCalendar(${Number(monthOffset) - 1},false)">← Previous</button> <button class="btn" onclick="showCalendar(${Number(monthOffset) + 1},false)">Next →</button></div><div><button class="btn ${calendarSelectionMonth === mk ? "primary" : ""}" style="${calendarSelectionMonth === mk ? "box-shadow:0 0 0 3px #93c5fd;" : ""}" onclick="beginCalendarMultiSelect(${Number(monthOffset || 0)})">${calendarSelectionMonth === mk ? (selectedCount ? `✓ Selecting Multiple (${selectedCount})` : "✓ Select Multiple — ON") : "Select Multiple"}</button> <button class="btn" onclick="selectCalendarRange(${Number(monthOffset || 0)})">Select Range</button>${selectedCount ? ` <button class="btn primary" onclick="editSelectedCalendarDays(${Number(monthOffset || 0)})">Edit Selected (${selectedCount})</button> <button class="btn" onclick="clearCalendarSelection();showCalendar(${Number(monthOffset || 0)},true)">Clear Selection</button>` : ""}</div></div><p class="small">${selectedCount ? "Tap dates to add/remove them from the selection. Then choose Edit Selected." : "Tap a date to edit one day, or use Select Multiple / Select Range for breaks and other multi-day changes."}</p><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:10px">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(x => `<b style="text-align:center">${x}</b>`).join("")}${cells}</div></div>`;
+    o.innerHTML = `<div class="modalbox" style="width:min(1150px,100%)" onclick="event.stopPropagation()"><button class="btn close" onclick="closeNavOverlay();clearCalendarSelection()">Close</button><h2>School Calendar — ${monthName(base)}</h2><div class="row" style="gap:8px;flex-wrap:wrap"><div><button class="btn" onclick="showCalendar(${Number(monthOffset) - 1},false)">← Previous</button> <button class="btn" onclick="showCalendar(${Number(monthOffset) + 1},false)">Next →</button></div><div><button class="btn ${calendarSelectionMonth === mk ? "primary" : ""}" style="${calendarSelectionMonth === mk ? "box-shadow:0 0 0 3px #93c5fd;" : ""}" onclick="beginCalendarMultiSelect(${Number(monthOffset || 0)})">${calendarSelectionMonth === mk ? (selectedCount ? `✓ Selecting Multiple (${selectedCount})` : "✓ Select Multiple — ON") : "Select Multiple"}</button> <button class="btn" onclick="selectCalendarRange(${Number(monthOffset || 0)})">Select Range</button>${selectedCount ? ` <button class="btn primary" onclick="editSelectedCalendarDays(${Number(monthOffset || 0)})">Edit Selected (${selectedCount})</button> <button class="btn" onclick="clearCalendarSelection();showCalendar(${Number(monthOffset || 0)},true)">Clear Selection</button>` : ""}</div></div><p class="small">${selectedCount ? "Tap dates to add/remove them from the selection. Then choose Edit Selected." : "Tap a date to edit one day, or use Select Multiple / Select Range for breaks and other multi-day changes."}</p>${academicAuthorityMode==="V8_AUTHORITATIVE" && !(typeof simulationActive==="function"&&simulationActive())?'<p class="small">Saved school-calendar days remain visible before the class timetable is ready. A day marked Bell schedule not confirmed has no active timetable. Review Schedule Setup when the school confirms the weekly Bell pattern.</p>':''}<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:10px">${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(x => `<b style="text-align:center">${x}</b>`).join("")}${cells}</div></div>`;
     o.onclick = e => { if (e.target === o) {
         closeNavOverlay();
         clearCalendarSelection();
@@ -1620,20 +1678,22 @@ function beginCalendarMultiSelect(monthOffset) {
 }
 function editCalendarDay(key, returnMonthOffset = 0) {
     closeNavOverlay();
-    let d = new Date(key + "T12:00:00"), p = dayPlan(d), events = calendarEventsForDate(key), o = document.createElement("div");
+    let d = new Date(key + "T12:00:00"), p = calendarDisplayPlan(d), pending = !!p.calendarPending, events = calendarEventsForDate(key), o = document.createElement("div");
     o.id = "navOverlay";
     o.className = "modal show";
     o.style.zIndex = "100";
-    o.innerHTML = `<div class="modalbox" style="width:min(760px,100%)" onclick="event.stopPropagation()"><button class="btn close" onclick="showCalendar(${Number(returnMonthOffset || 0)},true)">Back to Calendar</button><h2>${d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</h2><div class="card"><h3>Day Setup</h3><label>Day Type <select id="calDayType"><option value="school" ${p.dayType === "school" ? "selected" : ""}>School Day</option><option value="no_school" ${p.dayType === "no_school" ? "selected" : ""}>No School</option><option value="holiday" ${p.dayType === "holiday" ? "selected" : ""}>Holiday</option><option value="pd" ${p.dayType === "pd" ? "selected" : ""}>PD / In-Service</option><option value="other" ${p.dayType === "other" ? "selected" : ""}>Special Day</option></select></label><br><br><label>Bell Schedule <select id="calSchedule">${Object.values(state.bellSchedules).map(x => `<option value="${x.id}" ${p.scheduleId === x.id ? "selected" : ""}>${x.name}</option>`).join("")}</select></label><br><br><label>Instruction Mode <select id="calMode"><option value="regular" ${p.instructionMode === "regular" ? "selected" : ""}>Regular Instruction</option><option value="open_shop" ${p.instructionMode === "open_shop" ? "selected" : ""}>Open Shop</option><option value="special" ${p.instructionMode === "special" ? "selected" : ""}>Special Activity</option><option value="none" ${p.instructionMode === "none" ? "selected" : ""}>No Instruction</option></select></label><p><button class="btn primary" onclick="saveCalendarDay('${key}',${Number(returnMonthOffset || 0)})">Save Day Override</button> <button class="btn" onclick="clearCalendarDay('${key}',${Number(returnMonthOffset || 0)})">Use Weekly Default</button></p></div><div class="card"><h3>Events & Reminders</h3>${events.length ? events.map(e => `<div class="entryrow"><div><b>${e.title}</b><br><span class="small">${e.time ? formatClock(e.time) : "All day"} • reminder ${e.remindDaysBefore == 0 ? "day of" : e.remindDaysBefore + " day(s) before"}</span></div><button class="btn" onclick="deleteCalendarEvent('${e.id}','${key}',${Number(returnMonthOffset || 0)})">Delete</button></div>`).join("") : "<p class='small'>No events yet.</p>"}<hr><input id="calEventTitle" placeholder="Event, e.g. Parent-Teacher Conferences" style="width:100%;padding:9px"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><label class="small">Time <input id="calEventTime" type="time"></label><label class="small">Remind <select id="calEventReminder"><option value="0">Day of</option><option value="1" selected>1 day before</option><option value="2">2 days before</option><option value="7">1 week before</option></select></label></div><p><button class="btn primary" onclick="addCalendarEvent('${key}',${Number(returnMonthOffset || 0)})">Add Event</button></p></div></div>`;
+    o.innerHTML = `<div class="modalbox" style="width:min(760px,100%)" onclick="event.stopPropagation()"><button class="btn close" onclick="showCalendar(${Number(returnMonthOffset || 0)},true)">Back to Calendar</button><h2>${d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}</h2><div class="card"><h3>Day Setup</h3>${pending?'<p class="small">'+escapePhotoText(dayTypeLabel(p.dayType))+' · '+(p.source==='saved_calendar'?'Saved school calendar; Bell schedule not confirmed.':'No confirmed calendar setup for this date.')+' Choose explicit values to save a dated override.</p>':''}<label>Day Type <select id="calDayType">${pending?'<option value="" selected>Choose day type</option>':''}<option value="school" ${!pending && p.dayType === "school" ? "selected" : ""}>School Day</option><option value="no_school" ${!pending && p.dayType === "no_school" ? "selected" : ""}>No School</option><option value="holiday" ${p.dayType === "holiday" ? "selected" : ""}>Holiday</option><option value="pd" ${p.dayType === "pd" ? "selected" : ""}>PD / In-Service</option><option value="other" ${p.dayType === "other" ? "selected" : ""}>Special Day</option></select></label><br><br><label>Bell Schedule <select id="calSchedule">${pending?'<option value="" selected>Choose Bell schedule</option>':''}${Object.values(state.bellSchedules).map(x => `<option value="${x.id}" ${p.scheduleId === x.id ? "selected" : ""}>${x.name}</option>`).join("")}</select></label><br><br><label>Instruction Mode <select id="calMode">${pending?'<option value="" selected>Choose instruction mode</option>':''}<option value="regular" ${p.instructionMode === "regular" ? "selected" : ""}>Regular Instruction</option><option value="open_shop" ${p.instructionMode === "open_shop" ? "selected" : ""}>Open Shop</option><option value="special" ${p.instructionMode === "special" ? "selected" : ""}>Special Activity</option><option value="none" ${!pending && p.instructionMode === "none" ? "selected" : ""}>No Instruction</option></select></label><p><button class="btn primary" onclick="saveCalendarDay('${key}',${Number(returnMonthOffset || 0)})">Save Day Override</button> <button class="btn" onclick="clearCalendarDay('${key}',${Number(returnMonthOffset || 0)})">Use Weekly Default</button></p></div><div class="card"><h3>Events & Reminders</h3>${events.length ? events.map(e => `<div class="entryrow"><div><b>${e.title}</b><br><span class="small">${e.time ? formatClock(e.time) : "All day"} • reminder ${e.remindDaysBefore == 0 ? "day of" : e.remindDaysBefore + " day(s) before"}</span></div><button class="btn" onclick="deleteCalendarEvent('${e.id}','${key}',${Number(returnMonthOffset || 0)})">Delete</button></div>`).join("") : "<p class='small'>No events yet.</p>"}<hr><input id="calEventTitle" placeholder="Event, e.g. Parent-Teacher Conferences" style="width:100%;padding:9px"><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><label class="small">Time <input id="calEventTime" type="time"></label><label class="small">Remind <select id="calEventReminder"><option value="0">Day of</option><option value="1" selected>1 day before</option><option value="2">2 days before</option><option value="7">1 week before</option></select></label></div><p><button class="btn primary" onclick="addCalendarEvent('${key}',${Number(returnMonthOffset || 0)})">Add Event</button></p></div></div>`;
     o.onclick = e => { if (e.target === o)
         showCalendar(Number(returnMonthOffset || 0), true); };
     document.body.appendChild(o);
 }
 function saveCalendarDay(key, returnMonthOffset = 0) {
     let type = document.getElementById("calDayType").value, mode = document.getElementById("calMode").value;
+    if (!type) return alert("Choose the actual Day Type before saving.");
     if (type !== "school" && mode !== "none")
         mode = "none";
     let scheduleId = document.getElementById("calSchedule").value;
+    if (type === "school" && (!mode || mode !== "none" && !scheduleId)) return alert("Choose the actual Instruction Mode and Bell Schedule before saving.");
     return routeScheduleAuthority("calendar-day", { key, schoolDate: key, dayType: type, scheduleId, instructionMode: mode }, () => {
     state.calendarOverrides[key] = { dayType: type, scheduleId, instructionMode: mode };
     save();
@@ -1676,7 +1736,7 @@ function applySelectedCalendarDays(returnMonthOffset = 0) {
 function upcomingCalendarItems(limit = 7) { let today = new Date(dateKey() + "T00:00:00"), items = []; for (let i = 0; i < limit; i++) {
     let d = new Date(today);
     d.setDate(d.getDate() + i);
-    let key = dateKey(d), p = dayPlan(d), ev = calendarEventsForDate(key);
+    let key = dateKey(d), p = calendarDisplayPlan(d), ev = calendarEventsForDate(key);
     items.push({ d, p, ev, key, special: p.source === "override" || ev.length > 0 || p.dayType !== "school" || p.scheduleId === "late" });
 } return items; }
 function syncCalendarEventNotifications(now = new Date()) {
@@ -1706,19 +1766,19 @@ function syncCalendarEventNotifications(now = new Date()) {
     }
     return reminders;
 }
-function calendarAccent(x) { if (x.p.dayType === "holiday" || x.p.dayType === "no_school")
+function calendarAccent(x) { if (x.p.calendarPending) return "background:#fff7ed;border:2px solid #fdba74"; if (x.p.dayType === "holiday" || x.p.dayType === "no_school")
     return "background:#fff1f2;border:2px solid #fda4af"; if (x.p.scheduleId === "late")
     return "background:#fff7ed;border:2px solid #fdba74"; if (x.ev.length || x.p.source === "override")
     return "background:#eff6ff;border:2px solid #93c5fd"; if (x.d.getDay() === 5 && x.p.instructionMode === "open_shop")
     return "background:#f0fdf4;border:2px solid #86efac"; return ""; }
-function dashboardCurrentCardHtml(currentClass, ctx) { return currentClass ? `<div class="arc-dashboard-kicker">Current Class</div><h3>${currentClass.period}${ordinal(currentClass.period)} Period — ${escapePhotoText(courseLabel(currentClass.course))}</h3><div class="small">${escapePhotoText(currentClass.name)} • ${escapePhotoText(ctx.time)}</div><p><button class="btn primary" onclick="navSwitchClass('${currentClass.id}')">Open Current Class</button></p>` : `<div class="arc-dashboard-kicker">Current Class</div><h3>No Current Class</h3><div class="small">${escapePhotoText(ctx.label)}</div>`; }
-function dashboardTodayHtml(today, plan, currentClass) { let todayLabel = today.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }), todayTruth = dayTypeLabel(plan.dayType); return `<div class="arc-dashboard-kicker">Today</div><div class="small">${escapePhotoText(todayLabel)}</div><h3>${escapePhotoText(todayTruth)}</h3>${currentClass ? `<div class="arc-dashboard-current"><b>${currentClass.period}${ordinal(currentClass.period)} Period</b><span>${escapePhotoText(courseLabel(currentClass.course))}</span></div><button class="btn primary" onclick="navSwitchClass('${currentClass.id}')">Open Current Class</button>` : `<div class="small">No class is currently in session.</div>`}<button class="btn" onclick="renderScheduleHome()">View Full Schedule</button>`; }
+function dashboardCurrentCardHtml(currentClass, ctx) { return currentClass ? `<div class="arc-dashboard-kicker">Current Class</div><h3>${currentClass.period}${ordinal(currentClass.period)} Period — ${escapePhotoText(courseLabel(currentClass.course))}</h3><div class="small">${escapePhotoText(currentClass.name)} • ${escapePhotoText(ctx.time)}</div><p><button class="btn primary" onclick="navSwitchClass('${currentClass.id}')">Open Current Class</button></p>` : `<div class="arc-dashboard-kicker">Current Class</div><h3>No Current Class</h3><div class="small">${escapePhotoText(ctx.plan && ctx.plan.source === 'unconfigured' && typeof academicAuthorityMode!=='undefined' && academicAuthorityMode==='V8_AUTHORITATIVE' ? 'Class schedule not confirmed' : ctx.label)}</div>`; }
+function dashboardTodayHtml(today, plan, currentClass) { let todayLabel = today.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }), todayPlan = typeof calendarDisplayPlan === 'function' ? calendarDisplayPlan(today) : plan, todayTruth = dayTypeLabel(todayPlan.dayType); return `<div class="arc-dashboard-kicker">Today</div><div class="small">${escapePhotoText(todayLabel)}</div><h3>${escapePhotoText(todayTruth)}</h3>${todayPlan.calendarPending?calendarPlanDetail(todayPlan,true):''}${currentClass ? `<div class="arc-dashboard-current"><b>${currentClass.period}${ordinal(currentClass.period)} Period</b><span>${escapePhotoText(courseLabel(currentClass.course))}</span></div><button class="btn primary" onclick="navSwitchClass('${currentClass.id}')">Open Current Class</button>` : `<div class="small">No class is currently in session.</div>`}<button class="btn" onclick="renderScheduleHome()">View Full Schedule</button>`; }
 function renderMainMenu() {
     navMark("main", "Dashboard");
     ensureScheduleModel();
     syncNotificationBadge();
     let today = new Date(), plan = dayPlan(today), ctx = currentScheduleContext(today), academicContext = academicConsumerProjection(dateKey(today), ctx.kind === "class" ? ctx.period : null), currentClass = projectionSectionRecord(academicContext.currentSection, academicContext.currentSectionContext), selectedClass = projectionSectionRecord(academicContext.selectedSection, academicContext.selectedSectionContext);
-    let upcoming = upcomingCalendarItems(7).map(x => `<div class="card" style="min-width:135px;flex:1;${calendarAccent(x)}" onclick="editCalendarDay('${x.key}')"><b>${x.d.toLocaleDateString(undefined, { weekday: "short" })}</b><div class="big" style="font-size:20px">${x.d.getDate()}</div><div class="small">${dayTypeLabel(x.p.dayType)}</div>${x.p.dayType === "school" ? (x.p.instructionMode === "none" ? '<div class="small">No Instruction</div>' : `<div class="small">${bellSchedule(x.p.scheduleId).name}</div>${x.p.instructionMode === "open_shop" ? `<div class="small"><b>Open Shop</b></div>` : ""}`) : ""}${x.ev.map(e => `<div class="small"><b>📅 ${e.title}</b></div>`).join("")}</div>`).join("");
+    let upcoming = upcomingCalendarItems(7).map(x => `<div class="card" style="min-width:135px;flex:1;${calendarAccent(x)}" onclick="editCalendarDay('${x.key}')"><b>${x.d.toLocaleDateString(undefined, { weekday: "short" })}</b><div class="big" style="font-size:20px">${x.d.getDate()}</div><div class="small">${dayTypeLabel(x.p.dayType)}</div>${calendarPlanDetail(x.p,true)}${x.ev.map(e => `<div class="small"><b>📅 ${e.title}</b></div>`).join("")}</div>`).join("");
     let classList = selectedClass ? sectionStudents(selectedClass.id) : [], dashboardForecast = selectedClass ? ArcClassForecast.build({ state, section: selectedClass, students: classList, day: dateKey(), definitions: state.projectBank, fictional: fictionalAssignmentSupported(), readAttendanceStatus: attendanceStatus }) : { pulse: { present: 0, working: 0, needYouNow: 0, activeBooths: 0 } }, pulse = dashboardForecast.pulse;
     let selectedLabel = selectedClass ? `${selectedClass.period}${ordinal(selectedClass.period)} Period — ${courseLabel(selectedClass.course)}` : "No class selected";
     let currentCard = `<div id="dashboardCurrentClass" class="card arc-dashboard-class-card">${dashboardCurrentCardHtml(currentClass, ctx)}</div>`;
@@ -2859,6 +2919,10 @@ async function renderScheduleHome() {
     try {
         let {plan,sections,planning}=await readTodaySchedule(day);
         if(document.getElementById('todayScheduleContent')!==content||navCurrentView!=='schedule')return;
+        if (plan.source === 'unconfigured' && typeof calendarDisplayPlan === 'function') {
+            const display = calendarDisplayPlan(parseLocalDate(day));
+            if (display.calendarPending) { content.innerHTML='<div class="card"><h3>'+escapePhotoText(dayTypeLabel(display.dayType))+'</h3>'+calendarPlanDetail(display,true)+'<p>No confirmed instructional periods. Review Schedule Setup when the weekly Bell pattern is known.</p></div>'; return; }
+        }
         let instructional=plan.dayType==='school'&&plan.instructionMode!=='none',periods=instructional?(plan.periods||[]).slice():[];
         periods.sort((a,b)=>String(a.startTime||a.start||'').localeCompare(String(b.startTime||b.start||''))||String(a.code||a.periodCode||a.period).localeCompare(String(b.code||b.periodCode||b.period),undefined,{numeric:true}));
         content.innerHTML=`<div class="card"><h3>${escapePhotoText(dayTypeLabel(plan.dayType))}</h3><p>${escapePhotoText(instructionModeLabel(plan.instructionMode))}${plan.bellSchedule?' · '+escapePhotoText(plan.bellSchedule.name||''):''}</p>${!instructional?'<p>No instructional periods today.</p>':!periods.length?'<p>No instructional periods are available for today. Review Schedule Setup if this is unexpected.</p>':'<div style="overflow-x:auto"><table><tr><th>Period</th><th>Time</th><th>Class / Planning</th><th>Open</th></tr>'+periods.map(period=>{let code=String(period.code||period.periodCode||period.period),start=period.startTime||period.start,end=period.endTime||period.end,isPlanning=planning&&String(planning.periodCode)===code,matched=sections.filter(section=>String(section.period)===code),time=start&&end?formatClock(start)+'–'+formatClock(end):'Time unavailable';return '<tr><td>'+escapePhotoText(code)+'</td><td>'+escapePhotoText(time)+'</td><td>'+(isPlanning?'Planning Period':matched.length?matched.map(section=>escapePhotoText(section.name)+' · '+escapePhotoText(courseLabel(section.course))).join('<br>'):'No effective class placement')+'</td><td>'+(!isPlanning?matched.map(section=>'<button class="btn" onclick="navSwitchClass('+escapePhotoText(JSON.stringify(section.id))+')">Open Class</button>').join(' '):'')+'</td></tr>';}).join('')+'</table></div>'}</div>`;

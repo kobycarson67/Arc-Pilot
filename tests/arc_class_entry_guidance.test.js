@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync('index.html','utf8');
+const section={id:'P1'},app={innerHTML:''},input={value:''},empty={hidden:true},rows=[{dataset:{name:'fictional one'},style:{}},{dataset:{name:'fictional two'},style:{}}];let active=null,available=[],previous=null,nav='',cleanup=0,model=0;
+const ctx={activeSection:()=>active,academicConsumerProjection:()=>({sections:available,sectionContextForSection:()=>({})}),projectionSectionRecord:s=>s,quarterHistoryEnabled:()=>true,quarterHistoryLatestPast:()=>previous,navMark:v=>nav=v,navViewLabel:String,escapePhotoText:String,ensureBoothModel:()=>model++,closeExpiredBoothAssignments:()=>cleanup++,ensureProjectBank:()=>{},document:{getElementById:id=>({app,globalSearchInput:input,globalSearchEmpty:empty}[id]),querySelectorAll:()=>rows}};
+const range=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
+vm.runInNewContext(range('function renderClassEntryGuidance(', 'function teachingTipsHtml(')+range('function renderOpenShopAll(', 'function viewStudentCompetency(')+range('function filterGlobalSearch(', 'function openStudentFromSearch('),ctx);
+ctx.renderClassForecast();assert.equal(nav,'forecast');assert.match(app.innerHTML,/No current class schedule/);assert.match(app.innerHTML,/classEntryScheduleSetup/);assert.doesNotMatch(app.innerHTML,/classEntryQuarterHistory/);assert.equal(model,0);assert.equal(cleanup,0);
+previous={id:'Q2'};ctx.renderOpenShopAll();assert.equal(nav,'openshop');assert.match(app.innerHTML,/No current class schedule/);assert.match(app.innerHTML,/classEntryQuarterHistory/);assert.match(app.innerHTML,/read only/);
+available=[section];ctx.renderClassForecast();assert.match(app.innerHTML,/Choose a current class/);assert.match(app.innerHTML,/classEntryChooseClass/);assert.doesNotMatch(app.innerHTML,/classEntryScheduleSetup/);assert.equal(cleanup,0);
+input.value='  FICTIONAL ONE  ';ctx.filterGlobalSearch();assert.deepEqual(rows.map(x=>x.style.display),['grid','none']);assert.equal(empty.hidden,true);
+input.value='never matches';ctx.filterGlobalSearch();assert.deepEqual(rows.map(x=>x.style.display),['none','none']);assert.equal(empty.hidden,false);
+input.value='';ctx.filterGlobalSearch();assert.deepEqual(rows.map(x=>x.style.display),['grid','grid']);assert.equal(empty.hidden,true);
+assert.match(html,/else if \(fromView === "openshop" && sec\) renderOpenShopAll\(\);/);
+console.log('PASS missing class guidance, no cleanup, historical entry, eligible-class selection and search feedback');

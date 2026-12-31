@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const html=fs.readFileSync('index.html','utf8'),shell=require('../src/arc_titanium_shell.js');
 const section={id:'P1',name:'Fictional class'},station={id:'B',name:'Fictional station',status:'ready',resources:[]};
-const state={booths:[station],boothAssignments:[{id:'A',boothId:'B',sectionId:'P1',studentId:'fictional',date:'2026-12-10',startedAt:'2026-12-10T15:00:00Z',endedAt:null}],boothIssues:[],sections:[section]};
+const state={booths:[station],boothAssignments:[{id:'A',boothId:'B',sectionId:'P1',studentId:'fictional',date:'2026-12-10',startedAt:'2026-12-10T15:00:00Z',endedAt:null},{id:'C',boothId:'B',sectionId:'P1',studentId:'fictional',date:'2026-12-09',startedAt:'2026-12-09T15:00:00Z',endedAt:'2026-12-09T16:00:00Z'}],boothIssues:[],sections:[section]};
 let active=null,cleanup=0,physical=0,saves=0,nav='',alerts=[],opened=0;
 const app={innerHTML:''};
 const ctx={state,document:{getElementById:id=>id==='app'?app:null,createElement:()=>({}),body:{appendChild(){opened++}}},activeSection:()=>active,ensureBoothModel:()=>{},closeExpiredBoothAssignments:()=>{cleanup++},navMark:view=>{nav=view},navViewLabel:String,fastRosterPhysicalPresence:()=>{physical++;return{students:[]}},activeBooths:()=>[station],boothOpenIssues:()=>[],boothOccupants:()=>[{name:'Fictional student'}],allStudents:()=>[{id:'fictional',name:'Fictional student'}],escapePhotoText:String,BOOTH_STATUSES:{ready:'Ready',review_needed:'Review Needed',unavailable:'Unavailable'},navHistory:[],navRender:x=>nav=x,renderMainMenu:()=>nav='main',renderRoster:()=>nav='roster',boothById:()=>station,alert:x=>alerts.push(x),save:()=>saves++};
@@ -9,10 +9,10 @@ vm.runInNewContext(html.slice(html.indexOf('function showBoothManager()'),html.i
 const before=JSON.stringify(state);
 ctx.showBoothManager();
 assert.equal(nav,'booths');assert.equal(cleanup,0);assert.equal(physical,0);assert.equal(saves,0);assert.equal(JSON.stringify(state),before);
-assert.match(app.innerHTML,/Shop maintenance/);assert.match(app.innerHTML,/Occupancy not confirmed/);assert.match(app.innerHTML,/Equipment Inventory/);assert.match(app.innerHTML,/disabled title="Occupancy not confirmed"/);assert.doesNotMatch(app.innerHTML,/Current:<\/b> Available/);assert.match(app.innerHTML,/Assignment history \(1\)/);
+assert.match(app.innerHTML,/Shop maintenance/);assert.match(app.innerHTML,/Occupancy not confirmed/);assert.match(app.innerHTML,/Equipment Inventory/);assert.match(app.innerHTML,/disabled title="Occupancy not confirmed"/);assert.doesNotMatch(app.innerHTML,/Current:<\/b> Available/);assert.match(app.innerHTML,/Assignment history \(2\)/);assert.match(app.innerHTML,/No end recorded/);assert.doesNotMatch(app.innerHTML,/Active<\/span>/);assert.ok(app.innerHTML.includes(new Date(state.boothAssignments[1].endedAt).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})));
 ctx.requestRemoveBooth('B');ctx.confirmRemoveBooth('B');assert.equal(opened,0);assert.equal(saves,0);assert.equal(alerts.length,2);assert.equal(JSON.stringify(state),before);
 ctx.closeBoothManager();assert.equal(nav,'main');
-active=section;ctx.showBoothManager();assert.equal(cleanup,1);assert.equal(physical,1);assert.match(app.innerHTML,/Current:<\/b> Fictional student/);assert.doesNotMatch(app.innerHTML,/Shop maintenance/);assert.match(app.innerHTML,/onclick="requestRemoveBooth/);
+active=section;ctx.showBoothManager();assert.equal(cleanup,1);assert.equal(physical,1);assert.match(app.innerHTML,/Current:<\/b> Fictional student/);assert.doesNotMatch(app.innerHTML,/Shop maintenance/);assert.match(app.innerHTML,/Active<\/span>/);assert.doesNotMatch(app.innerHTML,/No end recorded/);assert.match(app.innerHTML,/onclick="requestRemoveBooth/);
 ctx.closeBoothManager();assert.equal(nav,'roster');
 assert.doesNotMatch(fs.readFileSync('src/arc_titanium_shell.js','utf8'),/action:'showBoothManager',classScoped:true/);
 console.log('PASS global Booth Manager: no-class maintenance, truthful occupancy, no cleanup or removal, active-class controls and safe return');

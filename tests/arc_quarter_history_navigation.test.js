@@ -1,0 +1,31 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const html=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8'),ArcEffectiveSectionContext=require('../src/arc_effective_section_context'),ArcV8Gradebook=require('../src/arc_v8_gradebook'),ArcV8Storage=require('../src/arc_v8_storage');
+const S=ArcV8Storage.STORES,ctx={ArcEffectiveSectionContext,ArcV8Gradebook,ArcV8Storage,batchBAuthorityRuntime:{gradebook:{calculateCurrentGrade:async x=>({numericGrade:75,scope:x,categories:{}})}}};
+vm.createContext(ctx);vm.runInContext(html.slice(html.indexOf('var quarterHistoryView='),html.indexOf('function navViewLabel(view)')),ctx);
+const year={schoolYearId:'y',label:'2026-27',startDate:'2026-08-20',endDate:'2027-05-13',lifecycle:'active'};
+const semester={semesterId:'fall',schoolYearId:'y',startDate:'2026-08-20',endDate:'2026-12-11',lifecycle:'active'},spring={semesterId:'spring',schoolYearId:'y',startDate:'2027-01-04',endDate:'2027-05-13',lifecycle:'active'};
+const q1={gradingPeriodId:'q1',semesterId:'fall',code:'Q1',startDate:'2026-08-20',endDate:'2026-10-14',lifecycle:'active'},q2={gradingPeriodId:'q2',semesterId:'fall',code:'Q2',startDate:'2026-10-15',endDate:'2026-12-11',lifecycle:'active'},q3={gradingPeriodId:'q3',semesterId:'spring',code:'Q3',startDate:'2027-01-04',endDate:'2027-03-10',lifecycle:'active'};
+const sec=(id)=>({sectionId:id,schoolYearId:'y',courseId:'arc-course-wt',displayName:id,lifecycle:'active'}),p=(id,sectionId,periodCode,start,end)=>({id,sectionId,periodCode,effectiveFrom:start,effectiveTo:end,schoolYearId:'y',semesterId:'fall',lifecycle:'active',authorityType:'section-placement'});
+const e=(id,studentId,start,end,lifecycle='active')=>({enrollmentId:id,studentId,schoolYearId:'y',courseId:'arc-course-wt',enrollmentStart:start,enrollmentEnd:end,lifecycle}),a=(id,enrollmentId,sectionId,start,end,lifecycle='active')=>({scheduleAssignmentId:id,enrollmentId,sectionId,effectiveFrom:start,effectiveTo:end,lifecycle});
+const fixture={schoolYears:[year],semesters:[semester,spring],gradingPeriods:[q3,q1,q2],sections:[sec('A'),sec('B')],courses:[{courseId:'arc-course-wt',code:'WT',lifecycle:'active'}],sectionPlacements:[p('a1','A','1','2026-08-20','2026-09-30'),p('a2','A','3','2026-10-01','2026-12-11'),p('b1','B','2','2026-08-20','2026-12-11')],students:[{studentId:'s1',preferredName:'Former student',lifecycle:'archived'},{studentId:'s2',preferredName:'Continuing student',lifecycle:'active'},{studentId:'s3',preferredName:'Future student',lifecycle:'active'}],enrollments:[e('e1','s1','2026-08-20','2026-09-15','closed'),e('e2','s2','2026-08-20',null),e('e3','s3','2027-01-04',null)],scheduleAssignments:[a('a1','e1','A','2026-08-20','2026-09-15','ended'),a('a2','e2','A','2026-08-20','2026-09-30','ended'),a('a3','e2','B','2026-10-01',null),a('a4','e3','A','2027-01-04',null)]};
+const before=JSON.stringify(fixture),model=id=>JSON.parse(JSON.stringify(ctx.quarterHistoryModel(fixture,id)));
+(async()=>{
+assert.deepEqual(Array.from(ctx.quarterHistoryPeriods(fixture),p=>p.code),['Q1','Q2','Q3']);
+let m=model('q1');assert.deepEqual(m.classes.map(c=>[c.sectionId,c.periodCodes,c.members.map(x=>x.name)]),[['A',['1','3'],['Continuing student','Former student']],['B',['2'],['Continuing student']]]);
+assert.deepEqual(m.classes[0].members.find(x=>x.studentId==='s1').spans,[{from:'2026-08-20',to:'2026-09-15'}]);
+assert.deepEqual(model('q2').classes.map(c=>[c.sectionId,c.members.map(x=>x.name)]),[['B',['Continuing student']],['A',[]]]);
+assert.equal(model('q3').classes.length,0);
+assert.throws(()=>ctx.quarterHistoryModel(fixture,'missing'),/no longer available/);
+assert.throws(()=>ctx.quarterHistoryModel({...fixture,sectionPlacements:[...fixture.sectionPlacements,p('duplicate','A','3','2026-10-01','2026-11-01')]},'q1'),/overlap/);
+assert.equal(JSON.stringify(fixture),before);
+const member=m.classes[0].members[0],policy={gradebookPolicyVersionId:'approved',courseIds:['arc-course-wt'],approvedAt:'2026-08-20',lifecycle:'approved'};
+let snaps=[],storage={query:async(s,index,key)=>{assert.equal(s,S.quarterSnapshots);assert.deepEqual(Array.from(key),[member.studentId,member.enrollmentId,'q1']);return snaps;}};
+let g=await ctx.readQuarterHistoryGrade(member,q1,[policy],storage);assert.equal(g.numericGrade,75);assert.equal(g.scope.gradingPeriodId,'q1');assert.match(g.status,/not finalized/);
+assert.match((await ctx.readQuarterHistoryGrade(member,q1,[],storage)).status,/No approved/);
+snaps=[{quarterGradeSnapshotId:'old',studentId:member.studentId,enrollmentId:member.enrollmentId,gradingPeriodId:'q1',lifecycle:'approved',approvedAt:'2026-10-14',finalNumericGrade:80},{quarterGradeSnapshotId:'new',supersedesQuarterGradeSnapshotId:'old',studentId:member.studentId,enrollmentId:member.enrollmentId,gradingPeriodId:'q1',lifecycle:'approved',approvedAt:'2026-10-14',finalNumericGrade:85}];
+g=await ctx.readQuarterHistoryGrade(member,q1,[policy],storage);assert.equal(g.numericGrade,85);assert.match(g.status,/Approved quarter snapshot/);
+snaps.push({...snaps[1],quarterGradeSnapshotId:'other'});assert.match((await ctx.readQuarterHistoryGrade(member,q1,[policy],storage)).status,/requires review/);
+assert(html.includes('id="navQuarterSelect"'));assert(html.includes('Read-only quarter view.'));assert(html.includes("navCurrentView==='quarter-history'&&quarterHistoryView.request===request"));
+console.log('PASS quarter hierarchy, exact historical placement intervals including former student, Q1/Q2 union and empty Q3, owner-scoped non-final grade, approved snapshot lineage, ambiguous scope rejection and no writes');
+})().catch(e=>{console.error(e);process.exitCode=1});
+
